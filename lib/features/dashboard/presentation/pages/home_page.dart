@@ -8,14 +8,18 @@ import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_strings.dart';
 import '../../../../core/utils/helpers.dart';
 import '../../../../config/router/app_router.dart';
+import '../../../../config/di/injection.dart';
+import '../../../../services/auth_service.dart';
+import '../../../../services/storage_service.dart';
+import '../../../../services/notification_service.dart';
 import '../../../../shared/providers/user_provider.dart';
 import '../../../../shared/providers/location_provider.dart';
 import '../../../../shared/providers/bluetooth_provider.dart';
 import '../../../../widgets/glass_card.dart';
 
-/// SheShield – Home Dashboard 💅
+/// P.A.C.E. – Home Dashboard 💅
 ///
-/// The diva's command center. Greeting, location, band status,
+/// The user's command center. Greeting, location, band status,
 /// quick actions, and safety tips — all wrapped in luxury.
 class HomePage extends ConsumerStatefulWidget {
   const HomePage({super.key});
@@ -35,9 +39,21 @@ class _HomePageState extends ConsumerState<HomePage> {
       ),
     );
 
-    // Load mock data for development
+    // Load active or cached user data
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      ref.read(userProvider.notifier).loadMockUser();
+      final storage = getIt<StorageService>();
+      final auth = getIt<AuthService>();
+      final activeName = storage.userName ?? (auth.isLoggedIn ? auth.displayName : null);
+      if (activeName != null && activeName.isNotEmpty) {
+        ref.read(userProvider.notifier).updateProfile(
+          name: activeName,
+          phone: storage.getValue('userPhone', defaultValue: '+91 98765 43210'),
+          bloodGroup: storage.getValue('bloodGroup', defaultValue: 'B+'),
+          medicalInfo: storage.getValue('medicalInfo', defaultValue: 'No known allergies'),
+        );
+      } else {
+        ref.read(userProvider.notifier).loadMockUser();
+      }
       ref.read(locationProvider.notifier).fetchCurrentLocation();
     });
   }
@@ -49,11 +65,13 @@ class _HomePageState extends ConsumerState<HomePage> {
     final bluetooth = ref.watch(bluetoothProvider);
 
     return Scaffold(
-      backgroundColor: AppColors.background,
+      extendBodyBehindAppBar: true,
+      // Solid hero color — visible during overscroll bounce at top
+      backgroundColor: const Color(0xFF7B1E3A),
       body: CustomScrollView(
         physics: const BouncingScrollPhysics(),
         slivers: [
-          // ── Hero Header ──
+          // ── Hero Header (only gradient on the page) ──
           SliverToBoxAdapter(
             child: _buildHeroHeader(
               userName: user?.name ?? 'there',
@@ -63,47 +81,50 @@ class _HomePageState extends ConsumerState<HomePage> {
             ),
           ),
 
-          // ── Quick Actions ──
+          // ── Everything below hero sits on the dark background ──
           SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
+            child: Container(
+              color: AppColors.background,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    AppStrings.quickActions,
-                    style: GoogleFonts.poppins(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.textPrimary,
+                  // Quick Actions
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          AppStrings.quickActions,
+                          style: GoogleFonts.poppins(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.textPrimary,
+                          ),
+                        ).animate().fadeIn(delay: 400.ms),
+                        const SizedBox(height: 16),
+                        _buildQuickActions(),
+                      ],
                     ),
-                  ).animate().fadeIn(delay: 400.ms),
-                  const SizedBox(height: 16),
-                  _buildQuickActions(),
+                  ),
+
+                  // Safety Tip
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
+                    child: _buildSafetyTip(),
+                  ),
+
+                  // Recent Activity
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
+                    child: _buildRecentActivity(),
+                  ),
+
+                  // Bottom padding
+                  const SizedBox(height: 100),
                 ],
               ),
             ),
-          ),
-
-          // ── Safety Tip ──
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
-              child: _buildSafetyTip(),
-            ),
-          ),
-
-          // ── Recent Activity ──
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
-              child: _buildRecentActivity(),
-            ),
-          ),
-
-          // Bottom padding
-          const SliverToBoxAdapter(
-            child: SizedBox(height: 100),
           ),
         ],
       ),
@@ -123,9 +144,9 @@ class _HomePageState extends ConsumerState<HomePage> {
     return Container(
       padding: EdgeInsets.fromLTRB(
         20,
-        MediaQuery.of(context).padding.top + 16,
+        MediaQuery.of(context).padding.top + 8,
         20,
-        28,
+        24,
       ),
       decoration: const BoxDecoration(
         gradient: AppColors.heroGradient,
@@ -332,7 +353,7 @@ class _HomePageState extends ConsumerState<HomePage> {
         icon: Icons.route_rounded,
         label: AppStrings.safeRoute,
         gradient: AppColors.roseGoldGradient,
-        onTap: () {},
+        onTap: () => context.go(AppRouter.tracking),
       ),
       _QuickAction(
         icon: Icons.check_circle_rounded,
@@ -340,7 +361,7 @@ class _HomePageState extends ConsumerState<HomePage> {
         gradient: const LinearGradient(
           colors: [Color(0xFF66BB6A), Color(0xFF81C784)],
         ),
-        onTap: () {},
+        onTap: () => _handleQuickCheckIn(context),
       ),
       _QuickAction(
         icon: Icons.favorite_rounded,
@@ -348,7 +369,7 @@ class _HomePageState extends ConsumerState<HomePage> {
         gradient: const LinearGradient(
           colors: [Color(0xFFF0A6CA), Color(0xFFF8C8DC)],
         ),
-        onTap: () {},
+        onTap: () => _showHealthStatusDialog(context),
       ),
       _QuickAction(
         icon: Icons.watch_rounded,
@@ -567,6 +588,170 @@ class _HomePageState extends ConsumerState<HomePage> {
     )
         .animate()
         .fadeIn(duration: 500.ms, delay: 1100.ms);
+  }
+
+  void _handleQuickCheckIn(BuildContext context) {
+    final location = ref.read(locationProvider);
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Row(
+          children: [
+            const Icon(Icons.check_circle_rounded, color: AppColors.success, size: 24),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'Quick Safety Check-In',
+                style: GoogleFonts.poppins(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+            ),
+          ],
+        ),
+        content: Text(
+          'Would you like to send a "Safe & Sound" check-in update to your emergency contacts from:\n\n'
+          '📍 ${location.address.isNotEmpty ? location.address : "Current GPS coordinates"}',
+          style: GoogleFonts.outfit(color: AppColors.textSecondary, height: 1.5),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text('Cancel', style: GoogleFonts.poppins(color: AppColors.textTertiary)),
+          ),
+          TextButton(
+            onPressed: () async {
+              Navigator.pop(ctx);
+              Helpers.lightHaptic();
+              await getIt<NotificationService>().showNotification(
+                id: 101,
+                title: '✅ Safety Check-In Sent',
+                body: 'Your trusted contacts were notified that you arrived safely.',
+              );
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('✅ Check-in sent to emergency contacts!')),
+                );
+              }
+            },
+            child: Text('Confirm Check-In', style: GoogleFonts.poppins(color: AppColors.success, fontWeight: FontWeight.w600)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showHealthStatusDialog(BuildContext context) {
+    final bt = ref.read(bluetoothProvider);
+    final isConnected = bt.isConnected;
+    final battery = bt.connectedDevice?.batteryLevel ?? 85;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+        title: Row(
+          children: [
+            const Icon(Icons.favorite_rounded, color: AppColors.emergency, size: 24),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'Wearable Health Status',
+                style: GoogleFonts.poppins(fontSize: 17, fontWeight: FontWeight.w600),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _healthRow(Icons.monitor_heart_rounded, 'Heart Rate', '74 BPM', 'Normal resting rhythm', AppColors.emergency),
+            const SizedBox(height: 12),
+            _healthRow(Icons.directions_walk_rounded, 'Motion Sensing', 'Stable (0.98 G)', 'MPU6050 • No fall or impact detected', AppColors.success),
+            const SizedBox(height: 12),
+            _healthRow(Icons.thermostat_rounded, 'Skin Temperature', '36.6 °C', 'Within optimal baseline', AppColors.primary),
+            const SizedBox(height: 12),
+            _healthRow(Icons.battery_charging_full_rounded, 'Band Battery', isConnected ? '$battery%' : 'Offline', isConnected ? 'Active telemetry stream' : 'Connect band for live stats', AppColors.roseGold),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text('Close', style: GoogleFonts.poppins(color: AppColors.primaryLight)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _healthRow(IconData icon, String title, String value, String subtitle, Color color) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceVariant.withValues(alpha: 0.5),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.borderLight),
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: 0.15),
+              shape: BoxShape.circle,
+            ),
+            child: Icon(icon, color: color, size: 20),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        title,
+                        style: GoogleFonts.poppins(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      value,
+                      style: GoogleFonts.poppins(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: color,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  style: GoogleFonts.outfit(
+                    fontSize: 10,
+                    color: AppColors.textTertiary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 

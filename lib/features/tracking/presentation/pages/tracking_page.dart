@@ -1,219 +1,543 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
+
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_strings.dart';
+import '../../../../core/utils/helpers.dart';
+import '../../../../config/router/app_router.dart';
+import '../../../../shared/providers/live_tracking_provider.dart';
 import '../../../../widgets/gradient_button.dart';
 
-/// SheShield – Live Tracking Page
-///
-/// Real-time GPS tracking UI with map placeholder, status banner, and controls.
-/// Google Maps will be integrated when API key is provided.
-class TrackingPage extends StatefulWidget {
+/// P.A.C.E. – Live Interactive GPS Tracking & Map Page 💅
+class TrackingPage extends ConsumerStatefulWidget {
   const TrackingPage({super.key});
 
   @override
-  State<TrackingPage> createState() => _TrackingPageState();
+  ConsumerState<TrackingPage> createState() => _TrackingPageState();
 }
 
-class _TrackingPageState extends State<TrackingPage> {
-  bool _isTracking = false;
+class _TrackingPageState extends ConsumerState<TrackingPage> {
+  GoogleMapController? _mapController;
+  bool _isMapExpanded = false;
+
+  // Custom luxury dark map style matching P.A.C.E. palette
+  static const String _luxuryDarkMapStyle = '''[
+    {"elementType": "geometry", "stylers": [{"color": "#171421"}]},
+    {"elementType": "labels.text.fill", "stylers": [{"color": "#f8c8dc"}]},
+    {"elementType": "labels.text.stroke", "stylers": [{"color": "#171421"}]},
+    {"featureType": "administrative.locality", "elementType": "labels.text.fill", "stylers": [{"color": "#f0a6ca"}]},
+    {"featureType": "poi", "elementType": "labels.text.fill", "stylers": [{"color": "#e8def8"}]},
+    {"featureType": "poi.park", "elementType": "geometry", "stylers": [{"color": "#201a2d"}]},
+    {"featureType": "road", "elementType": "geometry", "stylers": [{"color": "#282136"}]},
+    {"featureType": "road", "elementType": "geometry.stroke", "stylers": [{"color": "#1d1728"}]},
+    {"featureType": "road", "elementType": "labels.text.fill", "stylers": [{"color": "#cac4d0"}]},
+    {"featureType": "road.highway", "elementType": "geometry", "stylers": [{"color": "#7b1e3a"}]},
+    {"featureType": "road.highway", "elementType": "geometry.stroke", "stylers": [{"color": "#4a0e20"}]},
+    {"featureType": "road.highway", "elementType": "labels.text.fill", "stylers": [{"color": "#ffb2dd"}]},
+    {"featureType": "water", "elementType": "geometry", "stylers": [{"color": "#0d0b12"}]},
+    {"featureType": "water", "elementType": "labels.text.fill", "stylers": [{"color": "#5e5873"}]}
+  ]''';
+
+  @override
+  void dispose() {
+    _mapController?.dispose();
+    super.dispose();
+  }
+
+  void _onMapCreated(GoogleMapController controller) {
+    _mapController = controller;
+  }
+
+  Future<void> _recenterCamera(LatLng target) async {
+    Helpers.lightHaptic();
+    await _mapController?.animateCamera(
+      CameraUpdate.newCameraPosition(
+        CameraPosition(target: target, zoom: 16.5, tilt: 25.0),
+      ),
+    );
+  }
+
+  Future<void> _zoomIn() async {
+    Helpers.lightHaptic();
+    await _mapController?.animateCamera(CameraUpdate.zoomIn());
+  }
+
+  Future<void> _zoomOut() async {
+    Helpers.lightHaptic();
+    await _mapController?.animateCamera(CameraUpdate.zoomOut());
+  }
+
+  void _showStopConfirmation(BuildContext context, LiveTrackingNotifier notifier, LiveTrackingState state) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Row(
+          children: [
+            const Icon(Icons.stop_circle_rounded, color: AppColors.emergency, size: 24),
+            const SizedBox(width: 10),
+            Text('Stop Live Tracking?', style: GoogleFonts.poppins(fontWeight: FontWeight.w600)),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Your journey will be saved to your device session. Contacts will see your final location pin.',
+              style: GoogleFonts.outfit(color: AppColors.textSecondary, height: 1.4),
+            ),
+            const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppColors.surfaceVariant,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceAround,
+                children: [
+                  _miniSummary('Distance', state.formattedDistance),
+                  _miniSummary('Duration', state.formattedDuration),
+                  _miniSummary('Speed', state.formattedSpeed),
+                ],
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text('Keep Tracking', style: GoogleFonts.poppins(color: AppColors.textTertiary)),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.emergency,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+            onPressed: () {
+              Navigator.pop(ctx);
+              notifier.stopTracking();
+              Helpers.mediumHaptic();
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('🛑 Live tracking session completed.')),
+              );
+            },
+            child: Text('Stop & Save', style: GoogleFonts.poppins(fontWeight: FontWeight.w600, color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _miniSummary(String title, String value) {
+    return Column(
+      children: [
+        Text(value, style: GoogleFonts.poppins(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.primaryLight)),
+        Text(title, style: GoogleFonts.outfit(fontSize: 10, color: AppColors.textTertiary)),
+      ],
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
+    final trackingState = ref.watch(liveTrackingProvider);
+    final trackingNotifier = ref.read(liveTrackingProvider.notifier);
+
+    // Auto-follow camera updates when enabled
+    ref.listen<LiveTrackingState>(liveTrackingProvider, (previous, next) {
+      if (next.autoFollow &&
+          next.isTracking &&
+          next.currentLatLng != null &&
+          _mapController != null) {
+        _mapController!.animateCamera(
+          CameraUpdate.newLatLng(next.currentLatLng!),
+        );
+      }
+    });
+
+    final currentTarget = trackingState.currentLatLng ?? const LatLng(28.6139, 77.2090);
+
+    // Polylines for live GPS path
+    final Set<Polyline> polylines = {
+      if (trackingState.routePoints.length >= 2)
+        Polyline(
+          polylineId: const PolylineId('live_gps_trail'),
+          points: trackingState.routePoints,
+          color: AppColors.primary,
+          width: 5,
+          jointType: JointType.round,
+          startCap: Cap.roundCap,
+          endCap: Cap.roundCap,
+        ),
+    };
+
+    // Markers for Start Point and Live Coordinates
+    final Set<Marker> markers = {
+      if (trackingState.routePoints.isNotEmpty)
+        Marker(
+          markerId: const MarkerId('start_location_pin'),
+          position: trackingState.routePoints.first,
+          icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueGreen),
+          infoWindow: const InfoWindow(title: 'Journey Start', snippet: 'Tracking initiated here'),
+        ),
+      if (trackingState.currentLatLng != null)
+        Marker(
+          markerId: const MarkerId('current_location_pin'),
+          position: trackingState.currentLatLng!,
+          icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueRose),
+          infoWindow: InfoWindow(
+            title: trackingState.isTracking ? 'Active Safety Position' : 'Current Location',
+            snippet: trackingState.currentAddress,
+          ),
+        ),
+    };
+
+    // Accuracy Circle radar
+    final Set<Circle> circles = {
+      if (trackingState.currentLatLng != null)
+        Circle(
+          circleId: const CircleId('accuracy_radar'),
+          center: trackingState.currentLatLng!,
+          radius: (trackingState.currentPosition?.accuracy ?? 20.0).clamp(10.0, 50.0),
+          fillColor: AppColors.primary.withValues(alpha: 0.15),
+          strokeColor: AppColors.primary.withValues(alpha: 0.4),
+          strokeWidth: 2,
+        ),
+    };
+
+    final mapHeight = _isMapExpanded ? MediaQuery.of(context).size.height * 0.65 : 340.0;
+
     return Scaffold(
       backgroundColor: AppColors.background,
       body: CustomScrollView(
         physics: const BouncingScrollPhysics(),
         slivers: [
-          // Header
+          // ── App Header ──
           SliverToBoxAdapter(
             child: Container(
               padding: EdgeInsets.fromLTRB(
                 20,
                 MediaQuery.of(context).padding.top + 16,
                 20,
-                20,
+                16,
               ),
               child: Row(
                 children: [
-                  Text(
-                    AppStrings.trackingTitle,
-                    style: GoogleFonts.poppins(
-                      fontSize: 24,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.textPrimary,
-                    ),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        AppStrings.trackingTitle,
+                        style: GoogleFonts.poppins(
+                          fontSize: 24,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                      Text(
+                        'Continuous Real-Time GPS Protection',
+                        style: GoogleFonts.outfit(
+                          fontSize: 12,
+                          color: AppColors.textTertiary,
+                        ),
+                      ),
+                    ],
                   ),
                   const Spacer(),
-                  if (_isTracking)
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.successLight,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            width: 8,
-                            height: 8,
-                            decoration: const BoxDecoration(
-                              color: AppColors.success,
-                              shape: BoxShape.circle,
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            'Live',
-                            style: GoogleFonts.outfit(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: Color(0xFF2E7D32),
-                            ),
-                          ),
-                        ],
+
+                  // Live Status Pill
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: trackingState.isTracking
+                          ? AppColors.success.withValues(alpha: 0.15)
+                          : AppColors.surfaceVariant,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: trackingState.isTracking
+                            ? AppColors.success.withValues(alpha: 0.4)
+                            : AppColors.borderLight,
                       ),
                     ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 8,
+                          height: 8,
+                          decoration: BoxDecoration(
+                            color: trackingState.isTracking ? AppColors.success : AppColors.textTertiary,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          trackingState.isTracking ? 'LIVE' : 'STANDBY',
+                          style: GoogleFonts.poppins(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.5,
+                            color: trackingState.isTracking ? AppColors.success : AppColors.textTertiary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ],
               ),
             ),
           ),
 
-          // Map Container
+          // ── Permission Notice Banner (if GPS or permission disabled) ──
+          if (!trackingState.hasPermission || !trackingState.isGpsEnabled)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+                child: Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: AppColors.emergency.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: AppColors.emergency.withValues(alpha: 0.3)),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.location_off_rounded, color: AppColors.emergency, size: 24),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              !trackingState.isGpsEnabled ? 'Device GPS Disabled' : 'Location Permission Required',
+                              style: GoogleFonts.poppins(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.textPrimary,
+                              ),
+                            ),
+                            Text(
+                              'Enable GPS permissions for real-time safety telemetry and guardian alerts.',
+                              style: GoogleFonts.outfit(fontSize: 11, color: AppColors.textSecondary),
+                            ),
+                          ],
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () => trackingNotifier.initLocation(),
+                        child: Text('Enable', style: GoogleFonts.poppins(fontWeight: FontWeight.w700, color: AppColors.emergency)),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+
+          // ── Interactive Google Map Container ──
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: Container(
-                height: 320,
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 350),
+                curve: Curves.easeInOut,
+                height: mapHeight,
                 decoration: BoxDecoration(
                   color: AppColors.surfaceVariant,
                   borderRadius: BorderRadius.circular(24),
-                  border: Border.all(color: AppColors.borderLight),
+                  border: Border.all(
+                    color: trackingState.isTracking ? AppColors.primary.withValues(alpha: 0.4) : AppColors.borderLight,
+                    width: trackingState.isTracking ? 1.5 : 1.0,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: trackingState.isTracking
+                          ? AppColors.primary.withValues(alpha: 0.12)
+                          : Colors.black.withValues(alpha: 0.15),
+                      blurRadius: 18,
+                      offset: const Offset(0, 6),
+                    ),
+                  ],
                 ),
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(24),
                   child: Stack(
                     children: [
-                      // Google Map (renders dynamically)
-                      const GoogleMap(
+                      // Google Map Component
+                      GoogleMap(
                         initialCameraPosition: CameraPosition(
-                          target: LatLng(28.6139, 77.2090), // Delhi center
-                          zoom: 14.0,
+                          target: currentTarget,
+                          zoom: 16.0,
                         ),
-                        mapType: MapType.normal,
+                        style: _luxuryDarkMapStyle,
+                        mapType: trackingState.mapType,
                         myLocationEnabled: true,
                         myLocationButtonEnabled: false,
                         zoomControlsEnabled: false,
+                        compassEnabled: true,
+                        polylines: polylines,
+                        markers: markers,
+                        circles: circles,
+                        onMapCreated: _onMapCreated,
                       ),
 
-                      // Glass overlay guide for key setup
+                      // Top Map Floating Status Pill
                       Positioned(
-                        left: 16,
-                        top: 16,
-                        right: 16,
+                        top: 14,
+                        left: 14,
                         child: Container(
-                          padding: const EdgeInsets.all(12),
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                           decoration: BoxDecoration(
-                            color: AppColors.surface.withValues(alpha: 0.9),
-                            borderRadius: BorderRadius.circular(16),
+                            color: AppColors.surface.withValues(alpha: 0.92),
+                            borderRadius: BorderRadius.circular(14),
                             border: Border.all(color: AppColors.borderLight),
                             boxShadow: [
                               BoxShadow(
-                                color: AppColors.glassShadow,
-                                blurRadius: 12,
+                                color: Colors.black.withValues(alpha: 0.2),
+                                blurRadius: 8,
                               ),
                             ],
                           ),
                           child: Row(
+                            mainAxisSize: MainAxisSize.min,
                             children: [
-                              Container(
-                                padding: const EdgeInsets.all(8),
-                                decoration: BoxDecoration(
-                                  color: AppColors.primarySurface,
-                                  shape: BoxShape.circle,
-                                ),
-                                child: const Icon(
-                                  Icons.info_outline_rounded,
-                                  color: AppColors.primary,
-                                  size: 20,
-                                ),
+                              Icon(
+                                trackingState.isTracking ? Icons.sensors_rounded : Icons.location_pin,
+                                color: trackingState.isTracking ? AppColors.primaryLight : AppColors.secondary,
+                                size: 16,
                               ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Text(
-                                      'Google Maps Live Widget',
-                                      style: GoogleFonts.poppins(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w600,
-                                        color: AppColors.textPrimary,
-                                      ),
-                                    ),
-                                    Text(
-                                      'To enable interactive map views, insert your API key in AndroidManifest.xml',
-                                      style: GoogleFonts.outfit(
-                                        fontSize: 10,
-                                        color: AppColors.textSecondary,
-                                      ),
-                                    ),
-                                  ],
+                              const SizedBox(width: 6),
+                              Text(
+                                trackingState.isTracking
+                                    ? 'GPS Accuracy: ±${(trackingState.currentPosition?.accuracy ?? 5).round()}m'
+                                    : 'Interactive Mode',
+                                style: GoogleFonts.outfit(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.textPrimary,
                                 ),
                               ),
                             ],
                           ),
+                        ),
+                      ),
+
+                      // Floating Interactive Map Controls (Right Side)
+                      Positioned(
+                        right: 14,
+                        top: 14,
+                        child: Column(
+                          children: [
+                            // Recenter to Current Location
+                            _mapActionButton(
+                              icon: Icons.my_location_rounded,
+                              tooltip: 'Recenter on me',
+                              color: AppColors.primaryLight,
+                              onTap: () => _recenterCamera(currentTarget),
+                            ),
+                            const SizedBox(height: 8),
+
+                            // Map Type Cycle (Normal / Satellite / Terrain)
+                            _mapActionButton(
+                              icon: Icons.layers_rounded,
+                              tooltip: 'Change map style',
+                              color: AppColors.textSecondary,
+                              onTap: () => trackingNotifier.cycleMapType(),
+                            ),
+                            const SizedBox(height: 8),
+
+                            // Toggle Auto-Follow Camera
+                            _mapActionButton(
+                              icon: trackingState.autoFollow ? Icons.navigation_rounded : Icons.navigation_outlined,
+                              tooltip: 'Auto-follow camera',
+                              color: trackingState.autoFollow ? AppColors.success : AppColors.textTertiary,
+                              onTap: () {
+                                Helpers.lightHaptic();
+                                trackingNotifier.toggleAutoFollow();
+                              },
+                            ),
+                            const SizedBox(height: 8),
+
+                            // Zoom In
+                            _mapActionButton(
+                              icon: Icons.add_rounded,
+                              tooltip: 'Zoom In',
+                              color: AppColors.textSecondary,
+                              onTap: _zoomIn,
+                            ),
+                            const SizedBox(height: 8),
+
+                            // Zoom Out
+                            _mapActionButton(
+                              icon: Icons.remove_rounded,
+                              tooltip: 'Zoom Out',
+                              color: AppColors.textSecondary,
+                              onTap: _zoomOut,
+                            ),
+                            const SizedBox(height: 8),
+
+                            // Toggle Fullscreen / Expand Map
+                            _mapActionButton(
+                              icon: _isMapExpanded ? Icons.fullscreen_exit_rounded : Icons.fullscreen_rounded,
+                              tooltip: _isMapExpanded ? 'Collapse Map' : 'Expand Map',
+                              color: AppColors.textPrimary,
+                              onTap: () {
+                                Helpers.lightHaptic();
+                                setState(() => _isMapExpanded = !_isMapExpanded);
+                              },
+                            ),
+                          ],
                         ),
                       ),
                     ],
                   ),
                 ),
-              ).animate().fadeIn(duration: 500.ms).slideY(begin: 0.05, end: 0),
+              ).animate().fadeIn(duration: 400.ms).slideY(begin: 0.05, end: 0),
             ),
           ),
 
-          // Info Cards
+          // ── Real-Time Telemetry Stats Row ──
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
               child: Row(
                 children: [
-                  _infoCard(
-                    Icons.speed_rounded,
-                    AppStrings.distance,
-                    _isTracking ? '2.3 km' : '--',
-                    AppColors.primary,
+                  _telemetryCard(
+                    icon: Icons.route_rounded,
+                    label: AppStrings.distance,
+                    value: trackingState.formattedDistance,
+                    color: AppColors.primary,
                   ),
                   const SizedBox(width: 12),
-                  _infoCard(
-                    Icons.timer_rounded,
-                    AppStrings.duration,
-                    _isTracking ? '12 min' : '--',
-                    AppColors.roseGold,
+                  _telemetryCard(
+                    icon: Icons.timer_rounded,
+                    label: AppStrings.duration,
+                    value: trackingState.formattedDuration,
+                    color: AppColors.roseGold,
                   ),
                   const SizedBox(width: 12),
-                  _infoCard(
-                    Icons.schedule_rounded,
-                    'ETA',
-                    _isTracking ? '5 min' : '--',
-                    AppColors.success,
+                  _telemetryCard(
+                    icon: Icons.speed_rounded,
+                    label: 'Pace',
+                    value: trackingState.formattedSpeed,
+                    color: AppColors.success,
                   ),
                 ],
-              ).animate().fadeIn(delay: 300.ms),
+              ).animate().fadeIn(delay: 200.ms),
             ),
           ),
 
-          // Share Location
+          // ── Current Address Card ──
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
               child: Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
@@ -228,11 +552,12 @@ class _TrackingPageState extends State<TrackingPage> {
                       height: 44,
                       decoration: BoxDecoration(
                         color: AppColors.primarySurface,
-                        borderRadius: BorderRadius.circular(12),
+                        borderRadius: BorderRadius.circular(14),
                       ),
                       child: const Icon(
-                        Icons.share_location_rounded,
+                        Icons.pin_drop_rounded,
                         color: AppColors.primary,
+                        size: 22,
                       ),
                     ),
                     const SizedBox(width: 14),
@@ -241,50 +566,184 @@ class _TrackingPageState extends State<TrackingPage> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            AppStrings.shareLocation,
+                            'Current Safety Coordinates',
+                            style: GoogleFonts.outfit(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w500,
+                              color: AppColors.textTertiary,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            trackingState.currentAddress,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
                             style: GoogleFonts.poppins(
-                              fontSize: 14,
+                              fontSize: 13,
                               fontWeight: FontWeight.w600,
                               color: AppColors.textPrimary,
                             ),
                           ),
-                          Text(
-                            'Share with emergency contacts',
-                            style: GoogleFonts.outfit(
-                              fontSize: 12,
-                              color: AppColors.textTertiary,
+                          if (trackingState.currentPosition != null) ...[
+                            const SizedBox(height: 2),
+                            Text(
+                              '${trackingState.currentPosition!.latitude.toStringAsFixed(5)}° N, ${trackingState.currentPosition!.longitude.toStringAsFixed(5)}° E',
+                              style: GoogleFonts.outfit(fontSize: 10, color: AppColors.textSecondary),
                             ),
-                          ),
+                          ],
                         ],
                       ),
                     ),
-                    Icon(
-                      Icons.arrow_forward_ios_rounded,
-                      size: 16,
-                      color: AppColors.textTertiary,
+                    IconButton(
+                      icon: const Icon(Icons.copy_rounded, size: 18, color: AppColors.textTertiary),
+                      tooltip: 'Copy Coordinates',
+                      onPressed: () {
+                        if (trackingState.currentPosition != null) {
+                          final coords =
+                              '${trackingState.currentPosition!.latitude}, ${trackingState.currentPosition!.longitude}';
+                          Clipboard.setData(ClipboardData(text: coords));
+                          Helpers.lightHaptic();
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('📍 Coordinates copied to clipboard!')),
+                          );
+                        }
+                      },
                     ),
                   ],
+                ),
+              ).animate().fadeIn(delay: 350.ms),
+            ),
+          ),
+
+          // ── Emergency Share Live Location ──
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+              child: GestureDetector(
+                onTap: () async {
+                  Helpers.lightHaptic();
+                  await trackingNotifier.shareLiveLocation();
+                },
+                child: Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: AppColors.surface,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: AppColors.borderLight),
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 44,
+                        height: 44,
+                        decoration: BoxDecoration(
+                          color: AppColors.secondary.withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: const Icon(
+                          Icons.share_location_rounded,
+                          color: AppColors.secondary,
+                          size: 22,
+                        ),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              AppStrings.shareLocation,
+                              style: GoogleFonts.poppins(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.textPrimary,
+                              ),
+                            ),
+                            Text(
+                              'Send instant Google Maps live link to guardians',
+                              style: GoogleFonts.outfit(
+                                fontSize: 11,
+                                color: AppColors.textTertiary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Icon(
+                        Icons.arrow_forward_ios_rounded,
+                        size: 16,
+                        color: AppColors.textTertiary,
+                      ),
+                    ],
+                  ),
+                ),
+              ).animate().fadeIn(delay: 450.ms),
+            ),
+          ),
+
+          // ── Emergency SOS Shortcut Card ──
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+              child: GestureDetector(
+                onTap: () => context.go(AppRouter.sos),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: AppColors.emergencyLight,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: AppColors.emergency.withValues(alpha: 0.2)),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.warning_amber_rounded, color: AppColors.emergency, size: 22),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          'In Danger? Hold SOS button for instant alert dispatch',
+                          style: GoogleFonts.outfit(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.emergency,
+                          ),
+                        ),
+                      ),
+                      Text(
+                        'OPEN SOS',
+                        style: GoogleFonts.poppins(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.emergency,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ).animate().fadeIn(delay: 500.ms),
             ),
           ),
 
-          // Start/Stop button
+          // ── Start / Stop Live Tracking Button ──
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 24, 20, 100),
+              padding: const EdgeInsets.fromLTRB(20, 24, 20, 110),
               child: GradientButton(
-                text: _isTracking
+                text: trackingState.isTracking
                     ? AppStrings.stopTracking
-                    : AppStrings.startTracking,
-                icon: _isTracking
+                    : 'Start Live GPS Journey',
+                icon: trackingState.isTracking
                     ? Icons.stop_rounded
                     : Icons.play_arrow_rounded,
-                gradient: _isTracking
+                gradient: trackingState.isTracking
                     ? AppColors.emergencyGradient
                     : AppColors.primaryGradient,
                 onPressed: () {
-                  setState(() => _isTracking = !_isTracking);
+                  Helpers.mediumHaptic();
+                  if (trackingState.isTracking) {
+                    _showStopConfirmation(context, trackingNotifier, trackingState);
+                  } else {
+                    trackingNotifier.startTracking();
+                  }
                 },
               ),
             ),
@@ -294,15 +753,50 @@ class _TrackingPageState extends State<TrackingPage> {
     );
   }
 
-  Widget _infoCard(
-    IconData icon,
-    String label,
-    String value,
-    Color color,
-  ) {
+  Widget _mapActionButton({
+    required IconData icon,
+    required String tooltip,
+    required Color color,
+    required VoidCallback onTap,
+  }) {
+    return Material(
+      color: Colors.transparent,
+      child: Tooltip(
+        message: tooltip,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(12),
+          child: Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: AppColors.surface.withValues(alpha: 0.92),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppColors.borderLight),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.25),
+                  blurRadius: 6,
+                  offset: const Offset(0, 2),
+                ),
+              ],
+            ),
+            child: Icon(icon, size: 18, color: color),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _telemetryCard({
+    required IconData icon,
+    required String label,
+    required String value,
+    required Color color,
+  }) {
     return Expanded(
       child: Container(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 10),
         decoration: BoxDecoration(
           color: AppColors.surface,
           borderRadius: BorderRadius.circular(16),
@@ -310,12 +804,14 @@ class _TrackingPageState extends State<TrackingPage> {
         ),
         child: Column(
           children: [
-            Icon(icon, color: color, size: 22),
+            Icon(icon, color: color, size: 20),
             const SizedBox(height: 8),
             Text(
               value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: GoogleFonts.poppins(
-                fontSize: 16,
+                fontSize: 15,
                 fontWeight: FontWeight.w700,
                 color: AppColors.textPrimary,
               ),

@@ -7,22 +7,44 @@ import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_strings.dart';
 import '../../../../core/utils/helpers.dart';
 import '../../../../config/router/app_router.dart';
+import '../../../../config/di/injection.dart';
+import '../../../../services/auth_service.dart';
+import '../../../../services/storage_service.dart';
 import '../../../../shared/providers/user_provider.dart';
 
-/// SheShield – Profile Page 💅
+/// P.A.C.E. – Profile Page 💅
 class ProfilePage extends ConsumerWidget {
   const ProfilePage({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(userProvider);
+    final auth = getIt<AuthService>();
+    final storage = getIt<StorageService>();
+    final displayName = user?.name.isNotEmpty == true 
+        ? user!.name 
+        : (storage.userName ?? auth.displayName);
+    final displayEmail = user?.email.isNotEmpty == true 
+        ? user!.email 
+        : (storage.userEmail ?? auth.currentUser?.email ?? '');
+    final displayPhone = user?.phone?.isNotEmpty == true 
+        ? user!.phone! 
+        : (storage.getValue('userPhone', defaultValue: 'Not set') ?? 'Not set');
+    final displayBlood = user?.bloodGroup?.isNotEmpty == true 
+        ? user!.bloodGroup! 
+        : (storage.getValue('bloodGroup', defaultValue: 'B+') ?? 'B+');
+    final displayMedical = user?.medicalInfo?.isNotEmpty == true 
+        ? user!.medicalInfo! 
+        : (storage.getValue('medicalInfo', defaultValue: 'No known allergies') ?? 'No known allergies');
 
     return Scaffold(
-      backgroundColor: AppColors.background,
+      extendBodyBehindAppBar: true,
+      // Solid hero color — visible during overscroll bounce at top
+      backgroundColor: const Color(0xFF7B1E3A),
       body: CustomScrollView(
         physics: const BouncingScrollPhysics(),
         slivers: [
-          // Header
+          // ── Hero Header (only gradient on the page) ──
           SliverToBoxAdapter(
             child: Container(
               padding: EdgeInsets.fromLTRB(
@@ -104,7 +126,7 @@ class ProfilePage extends ConsumerWidget {
                     ),
                     child: Center(
                       child: Text(
-                        Helpers.getInitials(user?.name ?? 'U'),
+                        Helpers.getInitials(displayName),
                         style: GoogleFonts.poppins(
                           fontSize: 30,
                           fontWeight: FontWeight.w700,
@@ -122,7 +144,7 @@ class ProfilePage extends ConsumerWidget {
 
                   // Name
                   Text(
-                    user?.name ?? 'User',
+                    displayName,
                     style: GoogleFonts.poppins(
                       fontSize: 22,
                       fontWeight: FontWeight.w700,
@@ -131,7 +153,7 @@ class ProfilePage extends ConsumerWidget {
                   ),
 
                   Text(
-                    user?.email ?? '',
+                    displayEmail,
                     style: GoogleFonts.outfit(
                       fontSize: 14,
                       color: Colors.white.withValues(alpha: 0.7),
@@ -142,56 +164,58 @@ class ProfilePage extends ConsumerWidget {
             ),
           ),
 
-          // Stats Row
+          // ── Everything below hero sits on the dark background ──
           SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
-              child: Row(
-                children: [
-                  _statCard(
-                    '${user?.safetyScore ?? 0}',
-                    'Safety Score',
-                    Icons.verified_user_rounded,
-                    Helpers.getSafetyScoreColor(user?.safetyScore ?? 0),
-                  ),
-                  const SizedBox(width: 12),
-                  _statCard(
-                    '${user?.emergencyContactsCount ?? 0}',
-                    'Contacts',
-                    Icons.people_rounded,
-                    AppColors.primary,
-                  ),
-                  const SizedBox(width: 12),
-                  _statCard(
-                    user?.bloodGroup ?? '--',
-                    'Blood',
-                    Icons.bloodtype_rounded,
-                    AppColors.emergency,
-                  ),
-                ],
-              ).animate().fadeIn(delay: 300.ms),
-            ),
-          ),
-
-          // Info sections
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+            child: Container(
+              color: AppColors.background,
               child: Column(
                 children: [
-                  _infoTile(Icons.phone_rounded, 'Phone',
-                      user?.phone ?? 'Not set'),
-                  _infoTile(Icons.medical_information_rounded, 'Medical Info',
-                      user?.medicalInfo ?? 'Not set'),
-                  _infoTile(Icons.watch_rounded, 'Connected Device',
-                      user?.connectedDeviceId ?? 'None'),
-                ],
-              ).animate().fadeIn(delay: 500.ms),
-            ),
-          ),
+                  // Stats Row
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+                    child: Row(
+                      children: [
+                        _statCard(
+                          '${user?.safetyScore ?? 85}',
+                          'Safety Score',
+                          Icons.verified_user_rounded,
+                          Helpers.getSafetyScoreColor(user?.safetyScore ?? 85),
+                        ),
+                        const SizedBox(width: 12),
+                        _statCard(
+                          '${user?.emergencyContactsCount ?? 2}',
+                          'Contacts',
+                          Icons.people_rounded,
+                          AppColors.primary,
+                        ),
+                        const SizedBox(width: 12),
+                        _statCard(
+                          displayBlood,
+                          'Blood',
+                          Icons.bloodtype_rounded,
+                          AppColors.emergency,
+                        ),
+                      ],
+                    ).animate().fadeIn(delay: 300.ms),
+                  ),
 
-          const SliverToBoxAdapter(
-            child: SizedBox(height: 100),
+                  // Info sections
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+                    child: Column(
+                      children: [
+                        _infoTile(Icons.phone_rounded, 'Phone', displayPhone),
+                        _infoTile(Icons.medical_information_rounded, 'Medical Info', displayMedical),
+                        _infoTile(Icons.watch_rounded, 'Connected Device',
+                            user?.connectedDeviceId ?? 'None'),
+                      ],
+                    ).animate().fadeIn(delay: 500.ms),
+                  ),
+
+                  const SizedBox(height: 100),
+                ],
+              ),
+            ),
           ),
         ],
       ),

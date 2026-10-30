@@ -1,29 +1,26 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import 'core/theme/app_theme.dart';
 import 'core/constants/app_colors.dart';
 import 'core/constants/app_strings.dart';
 import 'config/router/app_router.dart';
 import 'config/di/injection.dart';
+import 'config/firebase/firebase_config.dart';
+import 'services/auth_service.dart';
+import 'services/fcm_service.dart';
+import 'services/storage_service.dart';
 
-/// P.A.C.E. – Main Entry Point 💅
-///
-/// "Panic Alert & Coordinate Emergency"
-/// AI-Enabled Smart Women's Safety Wearable System
-///
-/// Initializes all services, sets up dependency injection,
-/// and launches the app with the premium Material 3 theme.
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Set preferred orientations
   await SystemChrome.setPreferredOrientations([
     DeviceOrientation.portraitUp,
     DeviceOrientation.portraitDown,
   ]);
 
-  // Set system UI overlay style
   SystemChrome.setSystemUIOverlayStyle(
     const SystemUiOverlayStyle(
       statusBarColor: Colors.transparent,
@@ -33,13 +30,19 @@ void main() async {
     ),
   );
 
-  // Initialize dependencies (Hive, notifications, etc.)
+  // Initialize Firebase first
+  await FirebaseConfig.initialize();
+
+  // Initialize dependencies after Firebase
   await setupDependencies();
 
-  // NOTE: Firebase initialization is skipped until the user
-  // configures their Firebase project and adds credentials.
-  // Uncomment the line below once Firebase is set up:
-  // await FirebaseConfig.initialize();
+  // Initialize FCM push notifications non-blockingly when Firebase is available
+  if (FirebaseConfig.isInitialized) {
+    final storage = getIt<StorageService>();
+    final auth = getIt<AuthService>();
+    final uid = auth.userId ?? storage.userId;
+    unawaited(getIt<FcmService>().init(userId: uid));
+  }
 
   runApp(
     const ProviderScope(

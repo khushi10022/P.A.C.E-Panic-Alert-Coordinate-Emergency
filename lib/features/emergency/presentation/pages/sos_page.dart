@@ -5,8 +5,15 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_strings.dart';
 import '../../../../core/utils/helpers.dart';
+import '../../../../config/di/injection.dart';
+import '../../../../config/firebase/firebase_config.dart';
+import '../../../../services/location_service.dart';
+import '../../../../services/auth_service.dart';
+import '../../../../services/firestore_service.dart';
+import '../../../../services/notification_service.dart';
+import '../../../../services/bluetooth_service.dart';
 
-/// SheShield – Emergency SOS Page 🚨
+/// P.A.C.E. – Emergency SOS Page 🚨
 ///
 /// The app's most critical feature. A large animated SOS button with
 /// 3-second hold confirmation, countdown animation, and cancel option.
@@ -25,6 +32,8 @@ class _SosPageState extends State<SosPage> with TickerProviderStateMixin {
   SosState _state = SosState.idle;
   int _countdown = 3;
   Timer? _countdownTimer;
+  Timer? _breadcrumbTimer;
+  String? _activeIncidentId;
 
   @override
   void initState() {
@@ -71,15 +80,100 @@ class _SosPageState extends State<SosPage> with TickerProviderStateMixin {
     });
   }
 
-  void _activateSos() {
+  void _activateSos() async {
     setState(() => _state = SosState.active);
     Helpers.heavyHaptic();
-    // TODO: Trigger emergency alert, notify contacts, start tracking
+
+    try {
+      final locationService = getIt<LocationService>();
+      final position = await locationService.getCurrentPosition();
+      final lat = position?.latitude ?? 28.6139;
+      final lng = position?.longitude ?? 77.2090;
+      final address = await locationService.getAddressFromCoordinates(lat, lng);
+
+      final authService = getIt<AuthService>();
+      final user = authService.currentUser;
+      final uid = user?.uid ?? 'guest_user';
+      final userName = user?.displayName ?? authService.displayName;
+
+      if (FirebaseConfig.isInitialized) {
+        _activeIncidentId = await getIt<FirestoreService>().triggerSosIncident(
+          uid: uid,
+          userName: userName,
+          latitude: lat,
+          longitude: lng,
+          triggerSource: 'app_button',
+          address: address,
+        );
+      }
+
+      // Trigger wearable band alarm buzzer
+      try {
+        await getIt<BluetoothService>().triggerSosBuzzer();
+      } catch (_) {}
+
+      // Start periodic breadcrumb streaming (every 10s while active)
+      _breadcrumbTimer?.cancel();
+      _breadcrumbTimer = Timer.periodic(const Duration(seconds: 10), (timer) async {
+        if (_state != SosState.active || _activeIncidentId == null) {
+          timer.cancel();
+          return;
+        }
+        try {
+          final loc = await locationService.getCurrentPosition();
+          if (loc != null && _activeIncidentId != null && FirebaseConfig.isInitialized) {
+            await getIt<FirestoreService>().addLocationBreadcrumb(
+              incidentId: _activeIncidentId!,
+              latitude: loc.latitude,
+              longitude: loc.longitude,
+              accuracy: loc.accuracy,
+              speed: loc.speed,
+            );
+          }
+        } catch (e) {
+          debugPrint('Breadcrumb error: $e');
+        }
+      });
+
+      await getIt<NotificationService>().showEmergencyNotification(
+        title: '🚨 SOS Emergency Alert Active',
+        body: 'Emergency contacts are being notified of your location.',
+      );
+    } catch (e) {
+      debugPrint('⚠️ Error activating SOS alert: $e');
+    }
   }
 
   void _cancelSos() {
     _countdownTimer?.cancel();
+    _breadcrumbTimer?.cancel();
     _holdController.reset();
+    setState(() {
+      _state = SosState.idle;
+      _countdown = 3;
+    });
+    Helpers.lightHaptic();
+  }
+
+  Future<void> _resolveSos() async {
+    _countdownTimer?.cancel();
+    _breadcrumbTimer?.cancel();
+    _holdController.reset();
+
+    final incidentId = _activeIncidentId;
+    if (incidentId != null && FirebaseConfig.isInitialized) {
+      try {
+        await getIt<FirestoreService>().resolveSosIncident(
+          incidentId: incidentId,
+          resolutionStatus: 'RESOLVED',
+          note: 'SOS closed by user in P.A.C.E. app.',
+        );
+      } catch (e) {
+        debugPrint('Error resolving SOS incident: $e');
+      }
+    }
+
+    _activeIncidentId = null;
     setState(() {
       _state = SosState.idle;
       _countdown = 3;
@@ -93,6 +187,7 @@ class _SosPageState extends State<SosPage> with TickerProviderStateMixin {
     _holdController.dispose();
     _countdownController.dispose();
     _countdownTimer?.cancel();
+    _breadcrumbTimer?.cancel();
     super.dispose();
   }
 
@@ -371,7 +466,7 @@ class _SosPageState extends State<SosPage> with TickerProviderStateMixin {
           padding: const EdgeInsets.symmetric(horizontal: 40),
           child: GestureDetector(
             onTap: () {
-              _cancelSos();
+              _resolveSos();
               Navigator.of(context).pop();
             },
             child: Container(

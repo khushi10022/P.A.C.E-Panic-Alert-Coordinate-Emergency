@@ -1,6 +1,7 @@
 name: pace
 description: "P.A.C.E. – Panic Alert & Coordinate Emergency. AI-Enabled Smart Women's Safety Wearable System."
-publish_to: 'none'
+publish_to: "none"
+
 version: 1.0.0+1
 
 environment:
@@ -9,6 +10,13 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+
+  # Firebase
+  firebase_core: ^3.0.0
+  firebase_auth: ^5.0.0
+  cloud_firestore: ^5.0.0
+  firebase_storage: ^12.0.0
+  firebase_messaging: ^15.2.4
 
   # UI & Design
   cupertino_icons: ^1.0.8
@@ -24,13 +32,6 @@ dependencies:
 
   # Navigation
   go_router: ^14.8.1
-
-  # Firebase (uncomment when Firebase project is configured)
-  # firebase_core: any
-  # firebase_auth: any
-  # cloud_firestore: any
-  # firebase_messaging: any
-  # firebase_storage: any
 
   # Local Storage
   hive: ^2.2.3
@@ -65,6 +66,7 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
+
   flutter_lints: ^6.0.0
 
 flutter:

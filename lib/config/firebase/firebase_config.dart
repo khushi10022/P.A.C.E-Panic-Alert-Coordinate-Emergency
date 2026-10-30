@@ -1,34 +1,39 @@
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 
+import 'firebase_options.dart';
+
 /// SheShield – Firebase Configuration
-///
-/// Handles Firebase initialization. 
-/// NOTE: Firebase will be configured later when the user sets up their
-/// Firebase project and adds google-services.json / GoogleService-Info.plist.
 class FirebaseConfig {
   FirebaseConfig._();
 
   static bool _initialized = false;
+
   static bool get isInitialized => _initialized;
 
-  /// Initialize Firebase
-  /// Returns true if Firebase was initialized successfully, false otherwise.
+  /// Initialize Firebase for the current platform.
   static Future<bool> initialize() async {
     try {
-      // TODO: Uncomment when Firebase is configured:
-      // await Firebase.initializeApp();
-      // _initialized = true;
-      debugPrint('⚠️ Firebase not configured yet. Skipping initialization.');
-      debugPrint('📋 To enable Firebase:');
-      debugPrint('   1. Create a Firebase project at https://console.firebase.google.com');
-      debugPrint('   2. Add google-services.json (Android) or GoogleService-Info.plist (iOS)');
-      debugPrint('   3. Uncomment Firebase packages in pubspec.yaml');
-      debugPrint('   4. Uncomment Firebase.initializeApp() above');
+      // Prevent duplicate initialization.
+      if (Firebase.apps.isNotEmpty) {
+        _initialized = true;
+        debugPrint('🔥 Firebase already initialized');
+        return true;
+      }
+
+      await Firebase.initializeApp(
+        options: DefaultFirebaseOptions.currentPlatform,
+      );
+
+      _initialized = true;
+      debugPrint('🔥 Firebase initialized successfully');
+      return true;
+    } catch (e, stackTrace) {
       _initialized = false;
-      return false;
-    } catch (e) {
-      debugPrint('⚠️ Firebase initialization error: $e');
-      _initialized = false;
+
+      debugPrint('❌ Firebase initialization failed: $e');
+      debugPrintStack(stackTrace: stackTrace);
+
       return false;
     }
   }

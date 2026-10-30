@@ -5,6 +5,10 @@ import '../../../../core/constants/app_strings.dart';
 import '../../../../core/utils/validators.dart';
 import '../../../../shared/models/contact_model.dart';
 import '../../../../widgets/gradient_button.dart';
+import '../../../../config/di/injection.dart';
+import '../../../../config/firebase/firebase_config.dart';
+import '../../../../services/auth_service.dart';
+import '../../../../services/firestore_service.dart';
 
 /// SheShield – Add/Edit Contact Page
 class AddContactPage extends StatefulWidget {
@@ -194,10 +198,27 @@ class _AddContactPageState extends State<AddContactPage> {
     );
   }
 
-  void _save() {
+  void _save() async {
     if (_formKey.currentState!.validate()) {
-      // TODO: Save to Firestore
-      Navigator.of(context).pop();
+      try {
+        final authService = getIt<AuthService>();
+        final uid = authService.currentUser?.uid ?? 'guest_user';
+
+        if (FirebaseConfig.isInitialized) {
+          await getIt<FirestoreService>().addEmergencyContact(
+            uid: uid,
+            name: _nameController.text.trim(),
+            phone: _phoneController.text.trim(),
+            relation: _selectedRelationship,
+            isPrimary: _isPrimary,
+          );
+        }
+      } catch (e) {
+        debugPrint('⚠️ Error saving contact: $e');
+      }
+      if (mounted) {
+        Navigator.of(context).pop();
+      }
     }
   }
 

@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../../features/splash/presentation/pages/splash_page.dart';
 import '../../features/onboarding/presentation/pages/onboarding_page.dart';
+import '../../features/authentication/presentation/pages/login_page.dart';
+import '../../features/authentication/presentation/pages/register_page.dart';
+import '../../features/authentication/presentation/pages/forgot_password_page.dart';
 import '../../features/dashboard/presentation/pages/dashboard_page.dart';
 import '../../features/dashboard/presentation/pages/home_page.dart';
 import '../../features/emergency/presentation/pages/sos_page.dart';
@@ -17,7 +20,7 @@ import '../../features/settings/presentation/pages/notification_settings_page.da
 import '../../features/settings/presentation/pages/device_settings_page.dart';
 import '../../features/settings/presentation/pages/privacy_settings_page.dart';
 
-/// SheShield – GoRouter Configuration
+/// P.A.C.E. – GoRouter Configuration
 ///
 /// Defines all navigation routes with smooth transitions.
 class AppRouter {
@@ -26,6 +29,9 @@ class AppRouter {
   // Route paths
   static const String splash = '/';
   static const String onboarding = '/onboarding';
+  static const String login = '/login';
+  static const String register = '/register';
+  static const String forgotPassword = '/forgot-password';
   static const String home = '/home';
   static const String sos = '/sos';
   static const String tracking = '/tracking';
@@ -62,6 +68,34 @@ class AppRouter {
         pageBuilder: (context, state) => _buildPage(
           state: state,
           child: const OnboardingPage(),
+        ),
+      ),
+
+      // Authentication
+      GoRoute(
+        path: login,
+        name: 'login',
+        pageBuilder: (context, state) => _buildPage(
+          state: state,
+          child: const LoginPage(),
+        ),
+      ),
+      GoRoute(
+        path: register,
+        name: 'register',
+        pageBuilder: (context, state) => _buildPage(
+          state: state,
+          child: const RegisterPage(),
+          transitionType: _TransitionType.slide,
+        ),
+      ),
+      GoRoute(
+        path: forgotPassword,
+        name: 'forgotPassword',
+        pageBuilder: (context, state) => _buildPage(
+          state: state,
+          child: const ForgotPasswordPage(),
+          transitionType: _TransitionType.slide,
         ),
       ),
 

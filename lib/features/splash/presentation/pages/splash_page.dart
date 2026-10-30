@@ -6,12 +6,13 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../../../core/constants/app_strings.dart';
 import '../../../../config/router/app_router.dart';
 import '../../../../services/storage_service.dart';
+import '../../../../services/auth_service.dart';
 import '../../../../config/di/injection.dart';
 
-/// SheShield – Splash Screen 💅
+/// P.A.C.E. – Splash Screen 💅
 ///
 /// Luxurious animated splash with gradient background, logo animation,
-/// and smooth transition to onboarding or dashboard.
+/// and smooth transition to onboarding, login, or dashboard.
 class SplashPage extends StatefulWidget {
   const SplashPage({super.key});
 
@@ -53,14 +54,18 @@ class _SplashPageState extends State<SplashPage>
   }
 
   Future<void> _navigateAfterSplash() async {
-    await Future.delayed(const Duration(milliseconds: 3000));
+    await Future.delayed(const Duration(milliseconds: 2500));
     if (!mounted) return;
 
     final storage = getIt<StorageService>();
-    if (storage.hasSeenOnboarding) {
+    final auth = getIt<AuthService>();
+
+    if (!storage.hasSeenOnboarding) {
+      context.go(AppRouter.onboarding);
+    } else if (auth.isLoggedIn || storage.isLoggedIn) {
       context.go(AppRouter.home);
     } else {
-      context.go(AppRouter.onboarding);
+      context.go(AppRouter.login);
     }
   }
 

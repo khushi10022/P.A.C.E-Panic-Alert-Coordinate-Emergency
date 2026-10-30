@@ -71,7 +71,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
 
   void _completeOnboarding() {
     getIt<StorageService>().setOnboardingSeen();
-    context.go(AppRouter.home);
+    context.go(AppRouter.login);
   }
 
   @override

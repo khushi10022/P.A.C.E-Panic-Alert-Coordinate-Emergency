@@ -4,8 +4,11 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_strings.dart';
 import '../../../../config/router/app_router.dart';
+import '../../../../config/di/injection.dart';
+import '../../../../services/auth_service.dart';
+import '../../../../services/storage_service.dart';
 
-/// SheShield – Settings Page
+/// P.A.C.E. – Settings Page
 class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key});
 
@@ -81,36 +84,36 @@ class SettingsPage extends StatelessWidget {
               title: AppStrings.about,
               subtitle: 'Version 1.0.0',
               color: AppColors.info,
-              onTap: () {},
+              onTap: () => _showAboutDialog(context),
             ),
             _settingsTile(
               icon: Icons.description_rounded,
               title: AppStrings.termsOfService,
               subtitle: 'Terms and conditions',
               color: AppColors.textTertiary,
-              onTap: () {},
+              onTap: () => _showTermsDialog(context),
             ),
             _settingsTile(
               icon: Icons.privacy_tip_rounded,
               title: AppStrings.privacyPolicy,
               subtitle: 'How we handle your data',
               color: AppColors.textTertiary,
-              onTap: () {},
+              onTap: () => _showPrivacyPolicyDialog(context),
             ),
 
             const SizedBox(height: 32),
 
             // Logout
             GestureDetector(
-              onTap: () {},
+              onTap: () => _showLogoutDialog(context),
               child: Container(
                 width: double.infinity,
                 padding: const EdgeInsets.symmetric(vertical: 16),
                 decoration: BoxDecoration(
-                  color: AppColors.emergencyLight,
+                  color: AppColors.emergencyLight.withValues(alpha: 0.15),
                   borderRadius: BorderRadius.circular(16),
                   border: Border.all(
-                    color: AppColors.emergency.withValues(alpha: 0.2),
+                    color: AppColors.emergency.withValues(alpha: 0.3),
                   ),
                 ),
                 child: Center(
@@ -129,6 +132,123 @@ class SettingsPage extends StatelessWidget {
             const SizedBox(height: 40),
           ],
         ),
+      ),
+    );
+  }
+
+  void _showLogoutDialog(BuildContext context) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Text(
+          'Log Out',
+          style: GoogleFonts.poppins(fontWeight: FontWeight.w600, color: AppColors.textPrimary),
+        ),
+        content: Text(
+          'Are you sure you want to log out of your P.A.C.E. safety account?',
+          style: GoogleFonts.outfit(color: AppColors.textSecondary),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text('Cancel', style: GoogleFonts.poppins(color: AppColors.textTertiary)),
+          ),
+          TextButton(
+            onPressed: () async {
+              Navigator.pop(ctx);
+              try {
+                await getIt<AuthService>().signOut();
+              } catch (_) {}
+              await getIt<StorageService>().clearUserData();
+              if (context.mounted) {
+                context.go(AppRouter.login);
+              }
+            },
+            child: Text(
+              'Log Out',
+              style: GoogleFonts.poppins(color: AppColors.emergency, fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showAboutDialog(BuildContext context) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Row(
+          children: [
+            const Icon(Icons.shield_rounded, color: AppColors.primary, size: 28),
+            const SizedBox(width: 10),
+            Text('P.A.C.E. v1.0.0', style: GoogleFonts.poppins(fontWeight: FontWeight.w600)),
+          ],
+        ),
+        content: Text(
+          'Panic Alert & Coordinate Emergency (P.A.C.E.)\n\n'
+          'An AI-Enabled Smart Women\'s Safety Wearable System with automated distress detection, '
+          'instant BLE alerts, real-time live GPS tracking, and cloud contact alerting.\n\n'
+          'Designed to keep you protected wherever you go.',
+          style: GoogleFonts.outfit(color: AppColors.textSecondary, height: 1.5),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text('Close', style: GoogleFonts.poppins(color: AppColors.primary)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showTermsDialog(BuildContext context) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Text('Terms of Service', style: GoogleFonts.poppins(fontWeight: FontWeight.w600)),
+        content: Text(
+          '1. Emergency SOS services assist in alerting registered emergency contacts.\n'
+          '2. Real-time GPS location is shared only during active SOS or live tracking.\n'
+          '3. Users should maintain reliable internet or cellular connectivity for cloud push notifications.',
+          style: GoogleFonts.outfit(color: AppColors.textSecondary, height: 1.5),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text('Understood', style: GoogleFonts.poppins(color: AppColors.primary)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showPrivacyPolicyDialog(BuildContext context) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Text('Privacy Policy', style: GoogleFonts.poppins(fontWeight: FontWeight.w600)),
+        content: Text(
+          'Your privacy and physical safety are our highest priorities.\n\n'
+          '• Location data is only recorded during active SOS emergency events or when you explicitly start Live Tracking.\n'
+          '• Emergency contacts are stored securely and never shared with third parties.\n'
+          '• You can delete your account and personal history at any time.',
+          style: GoogleFonts.outfit(color: AppColors.textSecondary, height: 1.5),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text('Close', style: GoogleFonts.poppins(color: AppColors.primary)),
+          ),
+        ],
       ),
     );
   }

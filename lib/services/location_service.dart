@@ -34,22 +34,31 @@ class LocationService {
     return true;
   }
 
-  /// Get current position
+  /// Get current position with quick last-known fallback and timeout safety
   Future<Position?> getCurrentPosition() async {
     try {
       final hasPermission = await checkPermissions();
       if (!hasPermission) return null;
 
-      _lastPosition = await Geolocator.getCurrentPosition(
+      // 1. Instantly check last known position for instant UI responsiveness
+      final lastKnown = await Geolocator.getLastKnownPosition();
+      if (lastKnown != null) {
+        _lastPosition = lastKnown;
+      }
+
+      // 2. Fetch fresh high-accuracy position with 8s timeout safety
+      final freshPosition = await Geolocator.getCurrentPosition(
         locationSettings: const LocationSettings(
           accuracy: LocationAccuracy.high,
-          distanceFilter: 10,
+          timeLimit: Duration(seconds: 8),
         ),
       );
+
+      _lastPosition = freshPosition;
       return _lastPosition;
     } catch (e) {
-      debugPrint('📍 Error getting location: $e');
-      return null;
+      debugPrint('📍 Note on getting fresh position (falling back to last known): $e');
+      return _lastPosition;
     }
   }
 

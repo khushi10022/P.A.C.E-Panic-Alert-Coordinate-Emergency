@@ -95,8 +95,8 @@ class AppColors {
     begin: Alignment.topCenter,
     end: Alignment.bottomCenter,
     colors: [
-      Color(0xFF4B0E1E),
       Color(0xFF7B1E3A),
+      Color(0xFF9E254C),
       Color(0xFFB62B5A),
     ],
   );

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import '../config/router/app_router.dart';
 
 /// P.A.C.E. – Notification Service
 ///
@@ -39,7 +40,9 @@ class NotificationService {
   /// Handle notification tap
   void _onNotificationTapped(NotificationResponse response) {
     debugPrint('🔔 Notification tapped: ${response.payload}');
-    // TODO: Navigate based on payload
+    if (response.payload == 'emergency') {
+      AppRouter.router.push(AppRouter.tracking);
+    }
   }
 
   /// Show a local notification

@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "642099726239",
+    "project_id": "pace-5f905",
+    "storage_bucket": "pace-5f905.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:642099726239:android:76f8a9b6fc339139e79faa",
+        "android_client_info": {
+          "package_name": "com.sheshield.sheshield"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyByDGuu5IoHblnYsspqyI29Be88_rZ6dgA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
