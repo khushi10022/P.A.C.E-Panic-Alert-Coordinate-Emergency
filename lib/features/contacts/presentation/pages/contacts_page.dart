@@ -23,8 +23,6 @@ class ContactsPage extends ConsumerStatefulWidget {
 }
 
 class _ContactsPageState extends ConsumerState<ContactsPage> {
-  final List<ContactModel> _localMockContacts = ContactModel.mockContacts();
-
   @override
   Widget build(BuildContext context) {
     final contactsStream = ref.watch(emergencyContactsStreamProvider);
@@ -90,14 +88,19 @@ class _ContactsPageState extends ConsumerState<ContactsPage> {
                 );
               }).toList();
 
-              final displayContacts = firestoreContacts.isNotEmpty
-                  ? firestoreContacts
-                  : _localMockContacts;
+              if (firestoreContacts.isEmpty) {
+                return _buildEmptyStateSliver(context);
+              }
 
-              return _buildContactListSliver(displayContacts, isFirestore: firestoreContacts.isNotEmpty);
+              return _buildContactListSliver(firestoreContacts);
             },
-            loading: () => _buildContactListSliver(_localMockContacts, isFirestore: false),
-            error: (err, stack) => _buildContactListSliver(_localMockContacts, isFirestore: false),
+            loading: () => const SliverFillRemaining(
+              hasScrollBody: false,
+              child: Center(
+                child: CircularProgressIndicator(color: AppColors.primary),
+              ),
+            ),
+            error: (err, stack) => _buildErrorStateSliver(),
           ),
 
           // Bottom padding
@@ -109,7 +112,91 @@ class _ContactsPageState extends ConsumerState<ContactsPage> {
     );
   }
 
-  Widget _buildContactListSliver(List<ContactModel> contacts, {required bool isFirestore}) {
+  Widget _buildEmptyStateSliver(BuildContext context) {
+    return SliverFillRemaining(
+      hasScrollBody: false,
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 32),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                Icons.group_add_rounded,
+                size: 64,
+                color: AppColors.primary.withValues(alpha: 0.4),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                'No Emergency Contacts',
+                style: GoogleFonts.poppins(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Add trusted family or friends to be notified during an SOS alert.',
+                textAlign: TextAlign.center,
+                style: GoogleFonts.outfit(
+                  fontSize: 14,
+                  color: AppColors.textTertiary,
+                ),
+              ),
+              const SizedBox(height: 20),
+              ElevatedButton.icon(
+                onPressed: () => context.push(AppRouter.addContact),
+                icon: const Icon(Icons.person_add_rounded, size: 18),
+                label: Text(AppStrings.addContact),
+              ),
+            ],
+          ).animate().fadeIn(),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildErrorStateSliver() {
+    return SliverFillRemaining(
+      hasScrollBody: false,
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 32),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                Icons.cloud_off_rounded,
+                size: 56,
+                color: AppColors.emergency.withValues(alpha: 0.5),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                'Unable to Load Contacts',
+                style: GoogleFonts.poppins(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Please check your connection and try again.',
+                textAlign: TextAlign.center,
+                style: GoogleFonts.outfit(
+                  fontSize: 14,
+                  color: AppColors.textTertiary,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildContactListSliver(List<ContactModel> contacts) {
     final uid = getIt<AuthService>().currentUser?.uid;
 
     return SliverMainAxisGroup(
@@ -118,7 +205,7 @@ class _ContactsPageState extends ConsumerState<ContactsPage> {
           child: Padding(
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
             child: Text(
-              '${contacts.length} contacts added${isFirestore ? ' (Synced with Cloud)' : ''}',
+              '${contacts.length} contacts added (Synced with Cloud)',
               style: GoogleFonts.outfit(
                 fontSize: 14,
                 color: AppColors.textTertiary,
@@ -151,15 +238,11 @@ class _ContactsPageState extends ConsumerState<ContactsPage> {
                     }
                   },
                   onDelete: () async {
-                    if (isFirestore && uid != null) {
+                    if (uid != null) {
                       await getIt<FirestoreService>().deleteEmergencyContact(
                         uid: uid,
                         contactId: contact.id,
                       );
-                    } else {
-                      setState(() {
-                        _localMockContacts.removeAt(index);
-                      });
                     }
                   },
                 );

@@ -47,7 +47,7 @@ class HistoryPage extends StatelessWidget {
         centerTitle: true,
       ),
       body: uid == null || uid.isEmpty
-          ? _buildHistoryList(context, EmergencyModel.mockHistory())
+          ? _buildEmptyState()
           : StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
               stream: firestoreService.streamUserIncidents(uid),
               builder: (context, snapshot) {
@@ -58,12 +58,12 @@ class HistoryPage extends StatelessWidget {
                 }
 
                 if (snapshot.hasError) {
-                  return _buildHistoryList(context, EmergencyModel.mockHistory());
+                  return _buildErrorState();
                 }
 
                 final docs = snapshot.data?.docs ?? [];
                 if (docs.isEmpty) {
-                  return _buildHistoryList(context, EmergencyModel.mockHistory());
+                  return _buildEmptyState();
                 }
 
                 final incidents = docs.map((doc) {
@@ -345,6 +345,42 @@ class HistoryPage extends StatelessWidget {
           ),
           ?trailing,
         ],
+      ),
+    );
+  }
+
+  Widget _buildErrorState() {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 32),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              Icons.cloud_off_rounded,
+              size: 56,
+              color: AppColors.emergency.withValues(alpha: 0.5),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'Unable to Load History',
+              style: GoogleFonts.poppins(
+                fontSize: 18,
+                fontWeight: FontWeight.w600,
+                color: AppColors.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Please check your connection and try again.',
+              textAlign: TextAlign.center,
+              style: GoogleFonts.outfit(
+                fontSize: 14,
+                color: AppColors.textTertiary,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

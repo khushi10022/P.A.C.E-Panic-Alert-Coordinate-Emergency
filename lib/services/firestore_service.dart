@@ -73,6 +73,30 @@ class FirestoreService {
     return collection.doc(uid).snapshots();
   }
 
+  /// Update only the user's FCM token without overwriting profile fields
+  Future<void> updateFcmToken({
+    required String uid,
+    required String token,
+  }) async {
+    final collection = _usersCollection;
+    if (collection == null) {
+      debugPrint('⚠️ Firestore not available: cannot update FCM token');
+      return;
+    }
+    try {
+      await collection.doc(uid).set({
+        'uid': uid,
+        'fcmToken': token,
+        'lastTokenUpdate': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+      debugPrint('✅ FCM token updated in Firestore for user $uid');
+    } catch (e) {
+      debugPrint('⚠️ Error updating FCM token in Firestore: $e');
+      rethrow;
+    }
+  }
+
   // ──────────────────────────────────────────────
   // Emergency Contacts Operations
   // ──────────────────────────────────────────────
@@ -104,6 +128,21 @@ class FirestoreService {
       return docRef.id;
     } catch (e) {
       debugPrint('⚠️ Error adding contact in Firestore: $e');
+      rethrow;
+    }
+  }
+
+  /// Get a single emergency contact document
+  Future<DocumentSnapshot<Map<String, dynamic>>?> getEmergencyContact({
+    required String uid,
+    required String contactId,
+  }) async {
+    final ref = _contactsRef(uid);
+    if (ref == null) return null;
+    try {
+      return await ref.doc(contactId).get();
+    } catch (e) {
+      debugPrint('⚠️ Error fetching contact from Firestore: $e');
       rethrow;
     }
   }

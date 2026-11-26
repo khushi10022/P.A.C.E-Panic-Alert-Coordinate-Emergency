@@ -1,0 +1,48 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    // User profile and emergency contacts
+    match /users/{uid} {
+      allow read, write: if isOwner(uid);
+
+      match /contacts/{contactId} {
+        allow read, write: if isOwner(uid);
+      }
+    }
+
+    // SOS emergency incidents and live location breadcrumbs
+    match /incidents/{incidentId} {
+      function isIncidentParticipant() {
+        return isSignedIn() && (
+          resource.data.userId == request.auth.uid ||
+          (resource.data.guardianUids != null && request.auth.uid in resource.data.guardianUids)
+        );
+      }
+
+      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
+      allow read: if isIncidentParticipant();
+      allow update: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow delete: if false;
+
+      match /locations/{locationId} {
+        allow read: if isSignedIn() && (
+          get(/databases/$(database)/documents/incidents/$(incidentId)).data.userId == request.auth.uid ||
+          (get(/databases/$(database)/documents/incidents/$(incidentId)).data.guardianUids != null &&
+           request.auth.uid in get(/databases/$(database)/documents/incidents/$(incidentId)).data.guardianUids)
+        );
+        allow create: if isSignedIn() &&
+          get(/databases/$(database)/documents/incidents/$(incidentId)).data.userId == request.auth.uid;
+        allow update, delete: if false;
+      }
+    }
+  }
+}

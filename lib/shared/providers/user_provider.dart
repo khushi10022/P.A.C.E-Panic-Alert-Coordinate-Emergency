@@ -1,4 +1,9 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../config/di/injection.dart';
+import '../../config/firebase/firebase_config.dart';
+import '../../services/firestore_service.dart';
+import '../../services/storage_service.dart';
 import '../models/user_model.dart';
 
 /// SheShield – User Provider
@@ -10,6 +15,34 @@ final userProvider = StateNotifierProvider<UserNotifier, UserModel?>((ref) {
 
 class UserNotifier extends StateNotifier<UserModel?> {
   UserNotifier() : super(null);
+
+  /// Load user profile from Firestore and sync to local Hive cache
+  Future<void> loadFromFirestore(String uid) async {
+    if (!FirebaseConfig.isInitialized || uid.isEmpty) return;
+    try {
+      final doc = await getIt<FirestoreService>().getUserProfile(uid);
+      final data = doc?.data();
+      if (data != null) {
+        final user = UserModel.fromMap({...data, 'id': doc!.id});
+        state = user;
+
+        final storage = getIt<StorageService>();
+        if (user.name.isNotEmpty) await storage.setUserName(user.name);
+        if (user.email.isNotEmpty) await storage.setUserEmail(user.email);
+        if (user.phone != null && user.phone!.isNotEmpty) {
+          await storage.setValue('userPhone', user.phone);
+        }
+        if (user.bloodGroup != null && user.bloodGroup!.isNotEmpty) {
+          await storage.setValue('bloodGroup', user.bloodGroup);
+        }
+        if (user.medicalInfo != null && user.medicalInfo!.isNotEmpty) {
+          await storage.setValue('medicalInfo', user.medicalInfo);
+        }
+      }
+    } catch (e) {
+      debugPrint('⚠️ Error hydrating user from Firestore: $e');
+    }
+  }
 
   /// Load mock user for development
   void loadMockUser() {

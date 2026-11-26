@@ -9,6 +9,7 @@ import '../../features/dashboard/presentation/pages/dashboard_page.dart';
 import '../../features/dashboard/presentation/pages/home_page.dart';
 import '../../features/emergency/presentation/pages/sos_page.dart';
 import '../../features/tracking/presentation/pages/tracking_page.dart';
+import '../../features/tracking/presentation/pages/guardian_tracking_page.dart';
 import '../../features/bluetooth/presentation/pages/device_page.dart';
 import '../../features/contacts/presentation/pages/contacts_page.dart';
 import '../../features/contacts/presentation/pages/add_contact_page.dart';
@@ -35,6 +36,7 @@ class AppRouter {
   static const String home = '/home';
   static const String sos = '/sos';
   static const String tracking = '/tracking';
+  static const String guardianTracking = '/guardian-tracking';
   static const String device = '/device';
   static const String contacts = '/contacts';
   static const String addContact = '/contacts/add';
@@ -146,6 +148,16 @@ class AppRouter {
           state: state,
           child: const SosPage(),
           transitionType: _TransitionType.scale,
+        ),
+      ),
+      GoRoute(
+        path: guardianTracking,
+        name: 'guardianTracking',
+        pageBuilder: (context, state) => _buildPage(
+          state: state,
+          child: GuardianTrackingPage(
+            incidentId: state.uri.queryParameters['id'] ?? '',
+          ),
         ),
       ),
       GoRoute(

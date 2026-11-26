@@ -1,4 +1,5 @@
 import 'package:get_it/get_it.dart';
+import '../firebase/firebase_config.dart';
 import '../../services/location_service.dart';
 import '../../services/notification_service.dart';
 import '../../services/storage_service.dart';
@@ -34,10 +35,12 @@ Future<void> setupDependencies() async {
   await notificationService.init();
   getIt.registerSingleton<NotificationService>(notificationService);
 
-  // Authentication Service (Mock mode enabled)
+  // Authentication Service (uses real Firebase Auth when initialized,
+  // unless --dart-define=USE_MOCK_AUTH=true is passed)
+  const envMockAuth = bool.fromEnvironment('USE_MOCK_AUTH', defaultValue: false);
   final authService = AuthService(
     storageService: storageService,
-    useMockAuth: true,
+    useMockAuth: envMockAuth || !FirebaseConfig.isInitialized,
   );
   getIt.registerSingleton<AuthService>(authService);
 

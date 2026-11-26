@@ -1,6 +1,7 @@
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
+import '../config/router/app_router.dart';
 import 'firestore_service.dart';
 import 'notification_service.dart';
 
@@ -91,21 +92,12 @@ class FcmService {
     }
   }
 
-  /// Sync FCM token to Firestore user document under fcmTokens array
+  /// Sync FCM token to Firestore user document without overwriting profile fields
   Future<void> syncTokenToFirestore(String userId, String token) async {
     try {
       final firestore = _firestoreService;
       if (firestore != null) {
-        await firestore.saveUserProfile(
-          uid: userId,
-          name: '',
-          email: '',
-          extraData: {
-            'fcmToken': token,
-            'lastTokenUpdate': DateTime.now().toIso8601String(),
-          },
-        );
-        debugPrint('✅ FCM Token synced to Firestore for user $userId');
+        await firestore.updateFcmToken(uid: userId, token: token);
       }
     } catch (e) {
       debugPrint('⚠️ Error syncing FCM token to Firestore: $e');
@@ -135,7 +127,10 @@ class FcmService {
     // Message opened app handler (when user taps notification)
     FirebaseMessaging.onMessageOpenedApp.listen((RemoteMessage message) {
       debugPrint('📱 FCM Message Opened App: ${message.data}');
-      // Handle deep navigation or incident viewing here if needed
+      final incidentId = message.data['incidentId'];
+      if (incidentId is String && incidentId.isNotEmpty) {
+        AppRouter.router.push('${AppRouter.guardianTracking}?id=$incidentId');
+      }
     });
   }
 }

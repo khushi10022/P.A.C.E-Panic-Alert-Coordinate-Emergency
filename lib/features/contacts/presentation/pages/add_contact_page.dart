@@ -25,7 +25,50 @@ class _AddContactPageState extends State<AddContactPage> {
   final _phoneController = TextEditingController();
   String _selectedRelationship = Relationships.types.first;
   bool _isPrimary = false;
+  bool _isLoadingContact = false;
+  bool _isSaving = false;
   bool get isEditing => widget.contactId != null;
+
+  @override
+  void initState() {
+    super.initState();
+    if (isEditing) {
+      _loadExistingContact();
+    }
+  }
+
+  Future<void> _loadExistingContact() async {
+    final contactId = widget.contactId;
+    if (contactId == null || !FirebaseConfig.isInitialized) return;
+
+    setState(() => _isLoadingContact = true);
+    try {
+      final uid = getIt<AuthService>().currentUser?.uid ?? 'guest_user';
+      final doc = await getIt<FirestoreService>().getEmergencyContact(
+        uid: uid,
+        contactId: contactId,
+      );
+      final data = doc?.data();
+      if (data != null && mounted) {
+        final relation = data['relation'] as String?;
+        setState(() {
+          _nameController.text = data['name'] ?? '';
+          _phoneController.text = data['phone'] ?? '';
+          _selectedRelationship =
+              (relation != null && Relationships.types.contains(relation))
+                  ? relation
+                  : Relationships.types.first;
+          _isPrimary = data['isPrimary'] ?? false;
+        });
+      }
+    } catch (e) {
+      debugPrint('⚠️ Error loading contact: $e');
+    } finally {
+      if (mounted) {
+        setState(() => _isLoadingContact = false);
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -53,7 +96,11 @@ class _AddContactPageState extends State<AddContactPage> {
         ),
         centerTitle: true,
       ),
-      body: SingleChildScrollView(
+      body: _isLoadingContact
+          ? const Center(
+              child: CircularProgressIndicator(color: AppColors.primary),
+            )
+          : SingleChildScrollView(
         padding: const EdgeInsets.all(20),
         child: Form(
           key: _formKey,
@@ -178,7 +225,8 @@ class _AddContactPageState extends State<AddContactPage> {
               GradientButton(
                 text: isEditing ? AppStrings.saveChanges : AppStrings.addContact,
                 icon: Icons.check_rounded,
-                onPressed: _save,
+                isLoading: _isSaving,
+                onPressed: _isSaving ? null : _save,
               ),
             ],
           ),
@@ -199,25 +247,54 @@ class _AddContactPageState extends State<AddContactPage> {
   }
 
   void _save() async {
-    if (_formKey.currentState!.validate()) {
-      try {
-        final authService = getIt<AuthService>();
-        final uid = authService.currentUser?.uid ?? 'guest_user';
+    if (!_formKey.currentState!.validate()) return;
 
-        if (FirebaseConfig.isInitialized) {
-          await getIt<FirestoreService>().addEmergencyContact(
+    setState(() => _isSaving = true);
+    try {
+      final authService = getIt<AuthService>();
+      final uid = authService.currentUser?.uid ?? 'guest_user';
+      final name = _nameController.text.trim();
+      final phone = _phoneController.text.trim();
+
+      if (FirebaseConfig.isInitialized) {
+        final firestore = getIt<FirestoreService>();
+        if (isEditing) {
+          await firestore.updateEmergencyContact(
             uid: uid,
-            name: _nameController.text.trim(),
-            phone: _phoneController.text.trim(),
+            contactId: widget.contactId!,
+            data: {
+              'name': name,
+              'phone': phone,
+              'relation': _selectedRelationship,
+              'isPrimary': _isPrimary,
+            },
+          );
+        } else {
+          await firestore.addEmergencyContact(
+            uid: uid,
+            name: name,
+            phone: phone,
             relation: _selectedRelationship,
             isPrimary: _isPrimary,
           );
         }
-      } catch (e) {
-        debugPrint('⚠️ Error saving contact: $e');
       }
+
       if (mounted) {
         Navigator.of(context).pop();
+      }
+    } catch (e) {
+      debugPrint('⚠️ Error saving contact: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Failed to save contact. Please try again.'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isSaving = false);
       }
     }
   }

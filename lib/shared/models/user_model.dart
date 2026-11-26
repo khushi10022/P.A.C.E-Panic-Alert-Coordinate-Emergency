@@ -1,3 +1,5 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+
 /// SheShield – User Data Model
 class UserModel {
   final String id;
@@ -78,21 +80,27 @@ class UserModel {
 
   factory UserModel.fromMap(Map<String, dynamic> map) {
     return UserModel(
-      id: map['id'] ?? '',
+      id: map['id'] ?? map['uid'] ?? '',
       name: map['name'] ?? '',
       email: map['email'] ?? '',
       phone: map['phone'],
       photoUrl: map['photoUrl'],
       bloodGroup: map['bloodGroup'],
-      medicalInfo: map['medicalInfo'],
+      medicalInfo: map['medicalInfo'] ?? map['medicalNotes'],
       connectedDeviceId: map['connectedDeviceId'],
       emergencyContactsCount: map['emergencyContactsCount'] ?? 0,
       safetyScore: map['safetyScore'] ?? 50,
-      createdAt: DateTime.parse(
-          map['createdAt'] ?? DateTime.now().toIso8601String()),
-      updatedAt: DateTime.parse(
-          map['updatedAt'] ?? DateTime.now().toIso8601String()),
+      createdAt: _parseDateTime(map['createdAt']),
+      updatedAt: _parseDateTime(map['updatedAt']),
     );
+  }
+
+  static DateTime _parseDateTime(dynamic value) {
+    if (value is Timestamp) return value.toDate();
+    if (value is String && value.isNotEmpty) {
+      return DateTime.tryParse(value) ?? DateTime.now();
+    }
+    return DateTime.now();
   }
 
   /// Mock user for development

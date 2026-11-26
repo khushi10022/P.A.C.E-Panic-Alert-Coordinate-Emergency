@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../../core/constants/app_strings.dart';
@@ -8,22 +10,24 @@ import '../../../../config/router/app_router.dart';
 import '../../../../services/storage_service.dart';
 import '../../../../services/auth_service.dart';
 import '../../../../config/di/injection.dart';
+import '../../../../shared/providers/user_provider.dart';
 
 /// P.A.C.E. – Splash Screen 💅
 ///
 /// Luxurious animated splash with gradient background, logo animation,
 /// and smooth transition to onboarding, login, or dashboard.
-class SplashPage extends StatefulWidget {
+class SplashPage extends ConsumerStatefulWidget {
   const SplashPage({super.key});
 
   @override
-  State<SplashPage> createState() => _SplashPageState();
+  ConsumerState<SplashPage> createState() => _SplashPageState();
 }
 
-class _SplashPageState extends State<SplashPage>
+class _SplashPageState extends ConsumerState<SplashPage>
     with TickerProviderStateMixin {
   late AnimationController _gradientController;
   late AnimationController _shieldController;
+  Timer? _navigationTimer;
 
   @override
   void initState() {
@@ -53,24 +57,31 @@ class _SplashPageState extends State<SplashPage>
     _navigateAfterSplash();
   }
 
-  Future<void> _navigateAfterSplash() async {
-    await Future.delayed(const Duration(milliseconds: 2500));
-    if (!mounted) return;
+  void _navigateAfterSplash() {
+    _navigationTimer = Timer(const Duration(milliseconds: 2500), () async {
+      if (!mounted) return;
 
-    final storage = getIt<StorageService>();
-    final auth = getIt<AuthService>();
+      final storage = getIt<StorageService>();
+      final auth = getIt<AuthService>();
 
-    if (!storage.hasSeenOnboarding) {
-      context.go(AppRouter.onboarding);
-    } else if (auth.isLoggedIn || storage.isLoggedIn) {
-      context.go(AppRouter.home);
-    } else {
-      context.go(AppRouter.login);
-    }
+      if (!storage.hasSeenOnboarding) {
+        context.go(AppRouter.onboarding);
+      } else if (auth.isLoggedIn || storage.isLoggedIn) {
+        final uid = auth.userId ?? storage.userId;
+        if (uid != null && uid.isNotEmpty) {
+          await ref.read(userProvider.notifier).loadFromFirestore(uid);
+        }
+        if (!mounted) return;
+        context.go(AppRouter.home);
+      } else {
+        context.go(AppRouter.login);
+      }
+    });
   }
 
   @override
   void dispose() {
+    _navigationTimer?.cancel();
     _gradientController.dispose();
     _shieldController.dispose();
     super.dispose();

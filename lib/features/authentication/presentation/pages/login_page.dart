@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 
@@ -10,18 +11,19 @@ import '../../../../core/constants/app_strings.dart';
 import '../../../../core/utils/helpers.dart';
 import '../../../../core/utils/validators.dart';
 import '../../../../services/auth_service.dart';
+import '../../../../shared/providers/user_provider.dart';
 import '../../../../widgets/glass_card.dart';
 import '../../../../widgets/gradient_button.dart';
 
 /// P.A.C.E. – Login Screen
-class LoginPage extends StatefulWidget {
+class LoginPage extends ConsumerStatefulWidget {
   const LoginPage({super.key});
 
   @override
-  State<LoginPage> createState() => _LoginPageState();
+  ConsumerState<LoginPage> createState() => _LoginPageState();
 }
 
-class _LoginPageState extends State<LoginPage> {
+class _LoginPageState extends ConsumerState<LoginPage> {
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
@@ -48,10 +50,15 @@ class _LoginPageState extends State<LoginPage> {
 
     try {
       final authService = getIt<AuthService>();
-      await authService.signInWithEmail(
+      final credential = await authService.signInWithEmail(
         email: _emailController.text.trim(),
         password: _passwordController.text,
       );
+
+      final uid = credential.user?.uid;
+      if (uid != null && uid.isNotEmpty) {
+        await ref.read(userProvider.notifier).loadFromFirestore(uid);
+      }
 
       if (mounted) {
         Helpers.lightHaptic();
