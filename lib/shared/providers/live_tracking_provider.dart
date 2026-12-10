@@ -4,8 +4,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../config/di/injection.dart';
+import '../../config/firebase/firebase_config.dart';
+import '../../services/auth_service.dart';
+import '../../services/firestore_service.dart';
 import '../../services/location_service.dart';
 
 /// P.A.C.E. – Live Tracking State
@@ -23,6 +27,10 @@ class LiveTrackingState {
   final bool autoFollow;
   final MapType mapType;
   final String? errorMessage;
+  final DateTime? lastUpdatedAt;
+  final String? activeShareId;
+  final DateTime? shareExpiresAt;
+  final List<String> sharedWithNames;
 
   const LiveTrackingState({
     this.isTracking = false,
@@ -38,7 +46,15 @@ class LiveTrackingState {
     this.autoFollow = true,
     this.mapType = MapType.normal,
     this.errorMessage,
+    this.lastUpdatedAt,
+    this.activeShareId,
+    this.shareExpiresAt,
+    this.sharedWithNames = const [],
   });
+
+  bool get isSharing => activeShareId != null;
+  double? get accuracyMeters => currentPosition?.accuracy;
+  bool get isPoorAccuracy => (currentPosition?.accuracy ?? 0) > 50.0;
 
   String get formattedDistance {
     if (totalDistanceMeters < 1000) {
@@ -81,6 +97,11 @@ class LiveTrackingState {
     bool? autoFollow,
     MapType? mapType,
     String? errorMessage,
+    DateTime? lastUpdatedAt,
+    String? activeShareId,
+    bool clearShare = false,
+    DateTime? shareExpiresAt,
+    List<String>? sharedWithNames,
   }) {
     return LiveTrackingState(
       isTracking: isTracking ?? this.isTracking,
@@ -96,6 +117,10 @@ class LiveTrackingState {
       autoFollow: autoFollow ?? this.autoFollow,
       mapType: mapType ?? this.mapType,
       errorMessage: errorMessage,
+      lastUpdatedAt: lastUpdatedAt ?? this.lastUpdatedAt,
+      activeShareId: clearShare ? null : (activeShareId ?? this.activeShareId),
+      shareExpiresAt: clearShare ? null : (shareExpiresAt ?? this.shareExpiresAt),
+      sharedWithNames: clearShare ? const [] : (sharedWithNames ?? this.sharedWithNames),
     );
   }
 }
@@ -111,6 +136,7 @@ class LiveTrackingNotifier extends StateNotifier<LiveTrackingState> {
 
   StreamSubscription<Position>? _positionSubscription;
   Timer? _durationTimer;
+  Timer? _shareExpiryTimer;
   DateTime? _lastGeocodeTime;
 
   LiveTrackingNotifier() : super(const LiveTrackingState()) {
@@ -143,6 +169,7 @@ class LiveTrackingNotifier extends StateNotifier<LiveTrackingState> {
         state = state.copyWith(
           currentPosition: position,
           currentAddress: address,
+          lastUpdatedAt: DateTime.now(),
           routePoints: [LatLng(position.latitude, position.longitude)],
         );
       }
@@ -151,8 +178,10 @@ class LiveTrackingNotifier extends StateNotifier<LiveTrackingState> {
     }
   }
 
-  /// Start real-time live GPS tracking
+  /// Start real-time live GPS tracking (idempotent; prevents duplicate subscriptions)
   Future<bool> startTracking() async {
+    if (state.isTracking) return true;
+
     final hasPerm = await _locationService.checkPermissions();
     if (!hasPerm) {
       state = state.copyWith(hasPermission: false);
@@ -232,7 +261,21 @@ class LiveTrackingNotifier extends StateNotifier<LiveTrackingState> {
       routePoints: updatedPoints,
       totalDistanceMeters: newTotalDist,
       currentSpeedKmh: speedKmh,
+      lastUpdatedAt: DateTime.now(),
     );
+
+    // Sync to active live share session if enabled
+    if (state.activeShareId != null &&
+        shouldAddPoint &&
+        FirebaseConfig.isInitialized) {
+      getIt<FirestoreService>().updateLiveShareLocation(
+        shareId: state.activeShareId!,
+        latitude: newPosition.latitude,
+        longitude: newPosition.longitude,
+        accuracy: newPosition.accuracy,
+        address: state.currentAddress,
+      );
+    }
 
     // Throttle reverse geocoding to once every 20 seconds
     final now = DateTime.now();
@@ -284,26 +327,109 @@ class LiveTrackingNotifier extends StateNotifier<LiveTrackingState> {
     state = state.copyWith(mapType: nextType);
   }
 
-  /// Share live location link with emergency contacts
-  Future<void> shareLiveLocation() async {
+  /// Start access-controlled live location sharing with selected contacts
+  Future<bool> startLiveShare({
+    required List<String> contactPhones,
+    required List<String> contactNames,
+    int? durationMinutes,
+  }) async {
+    if (!FirebaseConfig.isInitialized) {
+      state = state.copyWith(errorMessage: 'Cloud service unavailable for live sharing.');
+      return false;
+    }
+
+    final auth = getIt<AuthService>();
+    final uid = auth.currentUser?.uid;
+    if (uid == null || uid.isEmpty) {
+      state = state.copyWith(errorMessage: 'Sign in required to share live location.');
+      return false;
+    }
+
+    if (!state.isTracking) {
+      await startTracking();
+    }
+
+    final pos = state.currentPosition ?? await _locationService.getCurrentPosition();
+    final firestore = getIt<FirestoreService>();
+    final allowedUids = await firestore.resolveGuardianUidsByPhones(contactPhones);
+    final shareId = const Uuid().v4();
+
+    await firestore.createLiveShare(
+      shareId: shareId,
+      ownerUid: uid,
+      ownerName: auth.displayName,
+      allowedUids: allowedUids,
+      sharedWithNames: contactNames,
+      durationMinutes: durationMinutes,
+      latitude: pos?.latitude,
+      longitude: pos?.longitude,
+      accuracy: pos?.accuracy,
+      address: state.currentAddress,
+    );
+
+    _shareExpiryTimer?.cancel();
+    DateTime? expiresAt;
+    if (durationMinutes != null) {
+      expiresAt = DateTime.now().add(Duration(minutes: durationMinutes));
+      _shareExpiryTimer = Timer(Duration(minutes: durationMinutes), () {
+        stopLiveShare();
+      });
+    }
+
+    state = state.copyWith(
+      activeShareId: shareId,
+      shareExpiresAt: expiresAt,
+      sharedWithNames: contactNames,
+      errorMessage: null,
+    );
+    return true;
+  }
+
+  /// Immediately stop & revoke active live location sharing
+  Future<void> stopLiveShare() async {
+    _shareExpiryTimer?.cancel();
+    _shareExpiryTimer = null;
+    final shareId = state.activeShareId;
+    if (shareId != null && FirebaseConfig.isInitialized) {
+      try {
+        await getIt<FirestoreService>().stopLiveShare(shareId);
+      } catch (e) {
+        debugPrint('⚠️ Error stopping live share: $e');
+      }
+    }
+    state = state.copyWith(clearShare: true);
+  }
+
+  /// Share current GPS snapshot externally via system share sheet
+  Future<bool> shareLiveLocation() async {
     final pos = state.currentPosition;
-    final lat = pos?.latitude ?? 28.6139;
-    final lng = pos?.longitude ?? 77.2090;
+    if (pos == null) {
+      state = state.copyWith(
+        errorMessage: 'Waiting for GPS fix before sharing location.',
+      );
+      return false;
+    }
+
+    final lat = pos.latitude;
+    final lng = pos.longitude;
     final mapsUrl = 'https://maps.google.com/?q=$lat,$lng';
 
     final text = '🚨 P.A.C.E. Live Safety Tracking\n'
         'I am sharing my real-time location with you for emergency safety:\n\n'
         '📍 Address: ${state.currentAddress}\n'
+        '🎯 Accuracy: ±${pos.accuracy.round()} m\n'
         '🌐 View on Google Maps: $mapsUrl\n'
         '🕒 Timestamp: ${DateTime.now().toLocal()}\n\n'
         'Sent via P.A.C.E. Smart Safety Wearable System';
 
     await Share.share(text, subject: '🚨 Emergency Live Location Alert');
+    return true;
   }
 
   @override
   void dispose() {
     _durationTimer?.cancel();
+    _shareExpiryTimer?.cancel();
     _positionSubscription?.cancel();
     super.dispose();
   }

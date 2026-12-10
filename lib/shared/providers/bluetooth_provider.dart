@@ -30,8 +30,9 @@ class BluetoothNotifier extends StateNotifier<BluetoothState> {
     });
   }
 
-  /// Start scanning for devices
+  /// Start scanning for devices (cancels any previous scan listener)
   Future<void> startScan() async {
+    await _devicesSub?.cancel();
     state = state.copyWith(isScanning: true, devices: []);
 
     _devicesSub = _bluetoothService.discoveredDevices.listen((devices) {

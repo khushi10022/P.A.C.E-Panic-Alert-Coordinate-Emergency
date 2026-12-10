@@ -87,11 +87,11 @@ class _GuardianTrackingPageState extends State<GuardianTrackingPage> {
                 }
               }
 
-              final latestPoint = points.isNotEmpty
+              final LatLng? latestPoint = points.isNotEmpty
                   ? points.last
                   : (initialGeo != null
                       ? LatLng(initialGeo.latitude, initialGeo.longitude)
-                      : const LatLng(28.6139, 77.2090));
+                      : null);
 
               return Column(
                 children: [
@@ -146,50 +146,58 @@ class _GuardianTrackingPageState extends State<GuardianTrackingPage> {
                             ],
                           ),
                         ),
-                        IconButton(
-                          icon: const Icon(Icons.open_in_new_rounded,
-                              color: AppColors.primary),
-                          onPressed: () => _openInMaps(
-                            latestPoint.latitude,
-                            latestPoint.longitude,
+                        if (latestPoint != null)
+                          IconButton(
+                            icon: const Icon(Icons.open_in_new_rounded,
+                                color: AppColors.primary),
+                            onPressed: () => _openInMaps(
+                              latestPoint.latitude,
+                              latestPoint.longitude,
+                            ),
                           ),
-                        ),
                       ],
                     ),
                   ),
                   Expanded(
-                    child: ClipRRect(
-                      borderRadius: const BorderRadius.vertical(
-                        top: Radius.circular(24),
-                      ),
-                      child: GoogleMap(
-                        initialCameraPosition: CameraPosition(
-                          target: latestPoint,
-                          zoom: 16,
-                        ),
-                        onMapCreated: (c) => _mapController = c,
-                        markers: {
-                          Marker(
-                            markerId: const MarkerId('sos_latest'),
-                            position: latestPoint,
-                            infoWindow: InfoWindow(
-                              title: userName,
-                              snippet: status,
+                    child: latestPoint == null
+                        ? Center(
+                            child: Text(
+                              'Waiting for live GPS coordinates...',
+                              style: GoogleFonts.outfit(color: AppColors.textSecondary),
+                            ),
+                          )
+                        : ClipRRect(
+                            borderRadius: const BorderRadius.vertical(
+                              top: Radius.circular(24),
+                            ),
+                            child: GoogleMap(
+                              initialCameraPosition: CameraPosition(
+                                target: latestPoint,
+                                zoom: 16,
+                              ),
+                              onMapCreated: (c) => _mapController = c,
+                              markers: {
+                                Marker(
+                                  markerId: const MarkerId('sos_latest'),
+                                  position: latestPoint,
+                                  infoWindow: InfoWindow(
+                                    title: userName,
+                                    snippet: status,
+                                  ),
+                                ),
+                              },
+                              polylines: points.length > 1
+                                  ? {
+                                      Polyline(
+                                        polylineId: const PolylineId('sos_route'),
+                                        points: points,
+                                        color: AppColors.emergency,
+                                        width: 4,
+                                      ),
+                                    }
+                                  : {},
                             ),
                           ),
-                        },
-                        polylines: points.length > 1
-                            ? {
-                                Polyline(
-                                  polylineId: const PolylineId('sos_route'),
-                                  points: points,
-                                  color: AppColors.emergency,
-                                  width: 4,
-                                ),
-                              }
-                            : {},
-                      ),
-                    ),
                   ),
                 ],
               );

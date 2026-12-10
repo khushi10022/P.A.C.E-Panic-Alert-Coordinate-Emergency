@@ -193,8 +193,8 @@ class FirestoreService {
   Future<String> triggerSosIncident({
     required String uid,
     required String userName,
-    required double latitude,
-    required double longitude,
+    double? latitude,
+    double? longitude,
     required String triggerSource, // 'wearable_button', 'app_button', 'voice_command', etc.
     String? address,
     Map<String, dynamic>? additionalData,
@@ -204,24 +204,28 @@ class FirestoreService {
       throw StateError('Firestore is not initialized.');
     }
     try {
+      final hasLocation = latitude != null && longitude != null;
       final docRef = await collection.add({
         'userId': uid,
         'userName': userName,
         'status': 'ACTIVE', // 'ACTIVE', 'RESOLVED', 'CANCELLED'
         'triggerSource': triggerSource,
-        'initialLocation': GeoPoint(latitude, longitude),
-        'address': address ?? '',
+        'hasLocation': hasLocation,
+        'initialLocation': hasLocation ? GeoPoint(latitude, longitude) : null,
+        'address': address ?? (hasLocation ? '' : 'GPS Location Unavailable'),
         'startedAt': FieldValue.serverTimestamp(),
         'resolvedAt': null,
         ...?additionalData,
       });
 
-      // Also append initial location breadcrumb
-      await addLocationBreadcrumb(
-        incidentId: docRef.id,
-        latitude: latitude,
-        longitude: longitude,
-      );
+      // Also append initial location breadcrumb if GPS fix is available
+      if (hasLocation) {
+        await addLocationBreadcrumb(
+          incidentId: docRef.id,
+          latitude: latitude,
+          longitude: longitude,
+        );
+      }
 
       debugPrint('🚨 SOS Incident created in Firestore with ID: ${docRef.id}');
       return docRef.id;
@@ -306,6 +310,113 @@ class FirestoreService {
         .where('userId', isEqualTo: uid)
         .orderBy('startedAt', descending: true)
         .snapshots();
+  }
+
+  // ──────────────────────────────────────────────
+  // Secure Live Location Sharing Operations
+  // ──────────────────────────────────────────────
+
+  CollectionReference<Map<String, dynamic>>? get _liveSharesCollection =>
+      _firestore?.collection('live_shares');
+
+  /// Resolve registered user UIDs matching a list of contact phone numbers
+  Future<List<String>> resolveGuardianUidsByPhones(List<String> phones) async {
+    final usersCol = _usersCollection;
+    if (usersCol == null || phones.isEmpty) return [];
+    final uids = <String>[];
+    for (final phone in phones) {
+      final trimmed = phone.trim();
+      if (trimmed.isEmpty) continue;
+      try {
+        final snap = await usersCol.where('phone', isEqualTo: trimmed).limit(1).get();
+        if (snap.docs.isNotEmpty) {
+          uids.add(snap.docs.first.id);
+        }
+      } catch (e) {
+        debugPrint('⚠️ Error resolving guardian UID for $trimmed: $e');
+      }
+    }
+    return uids;
+  }
+
+  /// Create an access-controlled live location share session
+  Future<void> createLiveShare({
+    required String shareId,
+    required String ownerUid,
+    required String ownerName,
+    required List<String> allowedUids,
+    required List<String> sharedWithNames,
+    int? durationMinutes,
+    double? latitude,
+    double? longitude,
+    double? accuracy,
+    String? address,
+  }) async {
+    final collection = _liveSharesCollection;
+    if (collection == null) {
+      throw StateError('Firestore is not initialized.');
+    }
+    final expiresAt = durationMinutes != null
+        ? Timestamp.fromDate(DateTime.now().add(Duration(minutes: durationMinutes)))
+        : null;
+
+    await collection.doc(shareId).set({
+      'shareId': shareId,
+      'ownerUid': ownerUid,
+      'ownerName': ownerName,
+      'allowedUids': allowedUids,
+      'sharedWithNames': sharedWithNames,
+      'active': true,
+      'durationMinutes': durationMinutes,
+      'expiresAt': expiresAt,
+      'latestLocation': (latitude != null && longitude != null)
+          ? GeoPoint(latitude, longitude)
+          : null,
+      'accuracy': accuracy,
+      'address': address ?? '',
+      'startedAt': FieldValue.serverTimestamp(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  /// Update the live location on an active share session
+  Future<void> updateLiveShareLocation({
+    required String shareId,
+    required double latitude,
+    required double longitude,
+    double? accuracy,
+    String? address,
+  }) async {
+    final collection = _liveSharesCollection;
+    if (collection == null) return;
+    try {
+      await collection.doc(shareId).update({
+        'latestLocation': GeoPoint(latitude, longitude),
+        'accuracy': accuracy ?? 0.0,
+        if (address != null && address.isNotEmpty) 'address': address,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    } catch (e) {
+      debugPrint('⚠️ Error updating live share location: $e');
+    }
+  }
+
+  /// Immediately revoke / stop an active live location share
+  Future<void> stopLiveShare(String shareId) async {
+    final collection = _liveSharesCollection;
+    if (collection == null) return;
+    await collection.doc(shareId).update({
+      'active': false,
+      'stoppedAt': FieldValue.serverTimestamp(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  /// Stream a live share document
+  Stream<DocumentSnapshot<Map<String, dynamic>>> streamLiveShare(String shareId) {
+    final collection = _liveSharesCollection;
+    if (collection == null) return const Stream.empty();
+    return collection.doc(shareId).snapshots();
   }
 }
 

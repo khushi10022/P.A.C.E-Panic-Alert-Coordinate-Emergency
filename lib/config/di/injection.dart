@@ -27,8 +27,11 @@ Future<void> setupDependencies() async {
   // Location Service
   getIt.registerLazySingleton<LocationService>(() => LocationService());
 
-  // Bluetooth Service
-  getIt.registerLazySingleton<BluetoothService>(() => BluetoothService());
+  // Bluetooth Service (real BLE by default; pass --dart-define=USE_BLE_SIM=true for dev simulation)
+  const useBleSim = bool.fromEnvironment('USE_BLE_SIM', defaultValue: false);
+  getIt.registerLazySingleton<BluetoothService>(
+    () => BluetoothService(useSimulation: useBleSim),
+  );
 
   // Notification Service
   final notificationService = NotificationService();

@@ -66,7 +66,7 @@ class _SplashPageState extends ConsumerState<SplashPage>
 
       if (!storage.hasSeenOnboarding) {
         context.go(AppRouter.onboarding);
-      } else if (auth.isLoggedIn || storage.isLoggedIn) {
+      } else if (auth.isLoggedIn || (auth.useMockAuth && storage.isLoggedIn)) {
         final uid = auth.userId ?? storage.userId;
         if (uid != null && uid.isNotEmpty) {
           await ref.read(userProvider.notifier).loadFromFirestore(uid);
@@ -74,6 +74,11 @@ class _SplashPageState extends ConsumerState<SplashPage>
         if (!mounted) return;
         context.go(AppRouter.home);
       } else {
+        // Clear any stale mock/offline Hive session when real Firebase Auth has no active user
+        if (storage.isLoggedIn) {
+          await storage.clearUserData();
+        }
+        if (!mounted) return;
         context.go(AppRouter.login);
       }
     });

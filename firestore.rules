@@ -44,5 +44,18 @@ service cloud.firestore {
         allow update, delete: if false;
       }
     }
+
+    // Access-controlled Live Location Sharing sessions with server-side expiration
+    match /live_shares/{shareId} {
+      allow create: if isSignedIn() && request.resource.data.ownerUid == request.auth.uid;
+      allow read: if isSignedIn() && (
+        resource.data.ownerUid == request.auth.uid ||
+        (resource.data.active == true &&
+         resource.data.allowedUids != null &&
+         request.auth.uid in resource.data.allowedUids &&
+         (resource.data.expiresAt == null || resource.data.expiresAt > request.time))
+      );
+      allow update, delete: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
+    }
   }
 }

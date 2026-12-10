@@ -81,15 +81,26 @@ class _SosPageState extends State<SosPage> with TickerProviderStateMixin {
   }
 
   void _activateSos() async {
+    if (_state == SosState.active) return;
     setState(() => _state = SosState.active);
     Helpers.heavyHaptic();
 
     try {
       final locationService = getIt<LocationService>();
       final position = await locationService.getCurrentPosition();
-      final lat = position?.latitude ?? 28.6139;
-      final lng = position?.longitude ?? 77.2090;
-      final address = await locationService.getAddressFromCoordinates(lat, lng);
+      final double? lat = position?.latitude;
+      final double? lng = position?.longitude;
+      final address = (lat != null && lng != null)
+          ? await locationService.getAddressFromCoordinates(lat, lng)
+          : 'GPS Unavailable — check location permissions';
+
+      if (position == null && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('⚠️ GPS signal unavailable. SOS sent without coordinates.'),
+          ),
+        );
+      }
 
       final authService = getIt<AuthService>();
       final user = authService.currentUser;
@@ -104,6 +115,12 @@ class _SosPageState extends State<SosPage> with TickerProviderStateMixin {
           longitude: lng,
           triggerSource: 'app_button',
           address: address,
+        );
+      } else if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('⚠️ Cloud offline: SOS alert could not sync to Firebase.'),
+          ),
         );
       }
 
@@ -141,6 +158,13 @@ class _SosPageState extends State<SosPage> with TickerProviderStateMixin {
       );
     } catch (e) {
       debugPrint('⚠️ Error activating SOS alert: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('⚠️ Error sending SOS alert. Check your internet connection.'),
+          ),
+        );
+      }
     }
   }
 

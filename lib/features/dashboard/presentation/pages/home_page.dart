@@ -39,7 +39,7 @@ class _HomePageState extends ConsumerState<HomePage> {
       ),
     );
 
-    // Load active or cached user data
+    // Load active or cached user data without fabricating mock profiles
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final storage = getIt<StorageService>();
       final auth = getIt<AuthService>();
@@ -47,12 +47,10 @@ class _HomePageState extends ConsumerState<HomePage> {
       if (activeName != null && activeName.isNotEmpty) {
         ref.read(userProvider.notifier).updateProfile(
           name: activeName,
-          phone: storage.getValue('userPhone', defaultValue: '+91 98765 43210'),
-          bloodGroup: storage.getValue('bloodGroup', defaultValue: 'B+'),
-          medicalInfo: storage.getValue('medicalInfo', defaultValue: 'No known allergies'),
+          phone: storage.getValue('userPhone'),
+          bloodGroup: storage.getValue('bloodGroup'),
+          medicalInfo: storage.getValue('medicalInfo'),
         );
-      } else {
-        ref.read(userProvider.notifier).loadMockUser();
       }
       ref.read(locationProvider.notifier).fetchCurrentLocation();
     });
@@ -672,13 +670,29 @@ class _HomePageState extends ConsumerState<HomePage> {
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            _healthRow(Icons.monitor_heart_rounded, 'Heart Rate', '74 BPM', 'Normal resting rhythm', AppColors.emergency),
+            _healthRow(
+              Icons.monitor_heart_rounded,
+              'Heart Rate',
+              isConnected ? 'Monitoring' : 'Offline',
+              isConnected ? 'Wearable connected' : 'Connect band for live stats',
+              AppColors.emergency,
+            ),
             const SizedBox(height: 12),
-            _healthRow(Icons.directions_walk_rounded, 'Motion Sensing', 'Stable (0.98 G)', 'MPU6050 • No fall or impact detected', AppColors.success),
+            _healthRow(
+              Icons.directions_walk_rounded,
+              'Motion Sensing',
+              isConnected ? 'Active' : 'Offline',
+              isConnected ? 'MPU6050 fall detection armed' : 'Connect band for fall detection',
+              AppColors.success,
+            ),
             const SizedBox(height: 12),
-            _healthRow(Icons.thermostat_rounded, 'Skin Temperature', '36.6 °C', 'Within optimal baseline', AppColors.primary),
-            const SizedBox(height: 12),
-            _healthRow(Icons.battery_charging_full_rounded, 'Band Battery', isConnected ? '$battery%' : 'Offline', isConnected ? 'Active telemetry stream' : 'Connect band for live stats', AppColors.roseGold),
+            _healthRow(
+              Icons.battery_charging_full_rounded,
+              'Band Battery',
+              isConnected ? '$battery%' : 'Offline',
+              isConnected ? 'Active telemetry stream' : 'Connect band for live stats',
+              AppColors.roseGold,
+            ),
           ],
         ),
         actions: [

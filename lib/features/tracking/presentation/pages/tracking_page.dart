@@ -11,6 +11,7 @@ import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_strings.dart';
 import '../../../../core/utils/helpers.dart';
 import '../../../../config/router/app_router.dart';
+import '../../../../shared/providers/firebase_providers.dart';
 import '../../../../shared/providers/live_tracking_provider.dart';
 import '../../../../widgets/gradient_button.dart';
 
@@ -414,16 +415,20 @@ class _TrackingPageState extends ConsumerState<TrackingPage> {
                                 size: 16,
                               ),
                               const SizedBox(width: 6),
-                              Text(
-                                trackingState.isTracking
-                                    ? 'GPS Accuracy: ±${(trackingState.currentPosition?.accuracy ?? 5).round()}m'
-                                    : 'Interactive Mode',
-                                style: GoogleFonts.outfit(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.textPrimary,
+                                Text(
+                                  trackingState.currentPosition != null
+                                      ? (trackingState.isPoorAccuracy
+                                          ? 'Weak GPS (±${trackingState.currentPosition!.accuracy.round()}m)'
+                                          : 'GPS ±${trackingState.currentPosition!.accuracy.round()}m')
+                                      : 'No GPS Fix',
+                                  style: GoogleFonts.outfit(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: trackingState.isPoorAccuracy
+                                        ? AppColors.emergency
+                                        : AppColors.textPrimary,
+                                  ),
                                 ),
-                              ),
                             ],
                           ),
                         ),
@@ -587,7 +592,8 @@ class _TrackingPageState extends ConsumerState<TrackingPage> {
                           if (trackingState.currentPosition != null) ...[
                             const SizedBox(height: 2),
                             Text(
-                              '${trackingState.currentPosition!.latitude.toStringAsFixed(5)}° N, ${trackingState.currentPosition!.longitude.toStringAsFixed(5)}° E',
+                              '${trackingState.currentPosition!.latitude.toStringAsFixed(5)}° N, ${trackingState.currentPosition!.longitude.toStringAsFixed(5)}° E'
+                              '${trackingState.lastUpdatedAt != null ? ' • Updated ${TimeOfDay.fromDateTime(trackingState.lastUpdatedAt!).format(context)}' : ''}',
                               style: GoogleFonts.outfit(fontSize: 10, color: AppColors.textSecondary),
                             ),
                           ],
@@ -620,16 +626,22 @@ class _TrackingPageState extends ConsumerState<TrackingPage> {
             child: Padding(
               padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
               child: GestureDetector(
-                onTap: () async {
+                onTap: () {
                   Helpers.lightHaptic();
-                  await trackingNotifier.shareLiveLocation();
+                  _showLiveShareSheet(context);
                 },
                 child: Container(
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
-                    color: AppColors.surface,
+                    color: trackingState.isSharing
+                        ? AppColors.success.withValues(alpha: 0.1)
+                        : AppColors.surface,
                     borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: AppColors.borderLight),
+                    border: Border.all(
+                      color: trackingState.isSharing
+                          ? AppColors.success.withValues(alpha: 0.4)
+                          : AppColors.borderLight,
+                    ),
                   ),
                   child: Row(
                     children: [
@@ -637,12 +649,17 @@ class _TrackingPageState extends ConsumerState<TrackingPage> {
                         width: 44,
                         height: 44,
                         decoration: BoxDecoration(
-                          color: AppColors.secondary.withValues(alpha: 0.15),
+                          color: (trackingState.isSharing
+                                  ? AppColors.success
+                                  : AppColors.secondary)
+                              .withValues(alpha: 0.15),
                           borderRadius: BorderRadius.circular(14),
                         ),
-                        child: const Icon(
+                        child: Icon(
                           Icons.share_location_rounded,
-                          color: AppColors.secondary,
+                          color: trackingState.isSharing
+                              ? AppColors.success
+                              : AppColors.secondary,
                           size: 22,
                         ),
                       ),
@@ -652,7 +669,9 @@ class _TrackingPageState extends ConsumerState<TrackingPage> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              AppStrings.shareLocation,
+                              trackingState.isSharing
+                                  ? 'Live Location Sharing Active'
+                                  : AppStrings.shareLocation,
                               style: GoogleFonts.poppins(
                                 fontSize: 14,
                                 fontWeight: FontWeight.w600,
@@ -660,7 +679,9 @@ class _TrackingPageState extends ConsumerState<TrackingPage> {
                               ),
                             ),
                             Text(
-                              'Send instant Google Maps live link to guardians',
+                              trackingState.isSharing
+                                  ? 'Shared with: ${trackingState.sharedWithNames.join(', ')}'
+                                  : 'Select contacts, duration, or send live map link',
                               style: GoogleFonts.outfit(
                                 fontSize: 11,
                                 color: AppColors.textTertiary,
@@ -826,6 +847,215 @@ class _TrackingPageState extends ConsumerState<TrackingPage> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  void _showLiveShareSheet(BuildContext context) {
+    final selectedPhones = <String>{};
+    final selectedNames = <String>[];
+    int? selectedDuration = 30;
+
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: AppColors.surface,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetCtx) => StatefulBuilder(
+        builder: (sheetCtx, setSheetState) {
+          return Consumer(
+            builder: (ctx, ref, _) {
+              final trackingState = ref.watch(liveTrackingProvider);
+              final notifier = ref.read(liveTrackingProvider.notifier);
+              final contactsAsync = ref.watch(emergencyContactsStreamProvider);
+
+              return SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        trackingState.isSharing
+                            ? 'Live Location Sharing Active'
+                            : 'Share Live Location',
+                        style: GoogleFonts.poppins(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      if (trackingState.isSharing) ...[
+                        Text(
+                          'Currently shared with: ${trackingState.sharedWithNames.isEmpty ? 'Selected guardians' : trackingState.sharedWithNames.join(', ')}',
+                          style: GoogleFonts.outfit(color: AppColors.textSecondary),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          trackingState.shareExpiresAt != null
+                              ? 'Expires at ${TimeOfDay.fromDateTime(trackingState.shareExpiresAt!).format(sheetCtx)}'
+                              : 'Active until manually stopped',
+                          style: GoogleFonts.outfit(
+                            fontSize: 13,
+                            color: AppColors.success,
+                          ),
+                        ),
+                        const SizedBox(height: 20),
+                        GradientButton(
+                          text: 'Stop Sharing Now',
+                          icon: Icons.stop_circle_rounded,
+                          onPressed: () async {
+                            await notifier.stopLiveShare();
+                            if (sheetCtx.mounted) Navigator.pop(sheetCtx);
+                          },
+                        ),
+                      ] else ...[
+                        Text(
+                          'Select Emergency Contacts',
+                          style: GoogleFonts.poppins(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        contactsAsync.when(
+                          data: (snap) {
+                            if (snap.docs.isEmpty) {
+                              return Padding(
+                                padding: const EdgeInsets.symmetric(vertical: 8),
+                                child: Text(
+                                  'No emergency contacts found. Add contacts first to share securely.',
+                                  style: GoogleFonts.outfit(
+                                    fontSize: 13,
+                                    color: AppColors.textTertiary,
+                                  ),
+                                ),
+                              );
+                            }
+                            return ConstrainedBox(
+                              constraints: const BoxConstraints(maxHeight: 160),
+                              child: ListView(
+                                shrinkWrap: true,
+                                children: snap.docs.map((doc) {
+                                  final data = doc.data();
+                                  final name = (data['name'] ?? 'Contact').toString();
+                                  final phone = (data['phone'] ?? '').toString();
+                                  final checked = selectedPhones.contains(phone);
+                                  return CheckboxListTile(
+                                    dense: true,
+                                    contentPadding: EdgeInsets.zero,
+                                    title: Text(name, style: GoogleFonts.outfit(color: AppColors.textPrimary)),
+                                    subtitle: Text(phone, style: GoogleFonts.outfit(fontSize: 12, color: AppColors.textTertiary)),
+                                    value: checked,
+                                    onChanged: (v) {
+                                      setSheetState(() {
+                                        if (v == true) {
+                                          selectedPhones.add(phone);
+                                          if (!selectedNames.contains(name)) selectedNames.add(name);
+                                        } else {
+                                          selectedPhones.remove(phone);
+                                          selectedNames.remove(name);
+                                        }
+                                      });
+                                    },
+                                  );
+                                }).toList(),
+                              ),
+                            );
+                          },
+                          loading: () => const Padding(
+                            padding: EdgeInsets.all(12),
+                            child: Center(child: CircularProgressIndicator(color: AppColors.primary)),
+                          ),
+                          error: (_, _) => Text(
+                            'Unable to load contacts.',
+                            style: GoogleFonts.outfit(color: AppColors.emergency),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          'Sharing Duration',
+                          style: GoogleFonts.poppins(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          children: <int?, String>{
+                            15: '15 min',
+                            30: '30 min',
+                            60: '1 hour',
+                            null: 'Until stopped',
+                          }.entries.map((entry) {
+                            final isSelected = selectedDuration == entry.key;
+                            return ChoiceChip(
+                              label: Text(entry.value),
+                              selected: isSelected,
+                              onSelected: (_) => setSheetState(() => selectedDuration = entry.key),
+                            );
+                          }).toList(),
+                        ),
+                        const SizedBox(height: 20),
+                        GradientButton(
+                          text: 'Start Secure Live Share',
+                          icon: Icons.share_location_rounded,
+                          onPressed: selectedPhones.isEmpty
+                              ? null
+                              : () async {
+                                  final ok = await notifier.startLiveShare(
+                                    contactPhones: selectedPhones.toList(),
+                                    contactNames: List<String>.from(selectedNames),
+                                    durationMinutes: selectedDuration,
+                                  );
+                                  if (sheetCtx.mounted) {
+                                    Navigator.pop(sheetCtx);
+                                    if (!ok && context.mounted) {
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(
+                                          content: Text(
+                                            ref.read(liveTrackingProvider).errorMessage ??
+                                                'Unable to start live sharing.',
+                                          ),
+                                        ),
+                                      );
+                                    }
+                                  }
+                                },
+                        ),
+                        const SizedBox(height: 8),
+                        Center(
+                          child: TextButton.icon(
+                            onPressed: () async {
+                              Navigator.pop(sheetCtx);
+                              final shared = await notifier.shareLiveLocation();
+                              if (!shared && context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text('Waiting for GPS fix before sharing.'),
+                                  ),
+                                );
+                              }
+                            },
+                            icon: const Icon(Icons.send_rounded, size: 16),
+                            label: const Text('Send One-Time Map Snapshot'),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              );
+            },
+          );
+        },
       ),
     );
   }
